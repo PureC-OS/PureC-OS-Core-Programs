@@ -45,7 +45,7 @@ struct stat {
     unsigned long long st_ino;
     unsigned int st_nlink;
     unsigned long st_blksize;
-    unsigned long long st_size;
+    off_t st_size;
     unsigned int st_mode;
     unsigned int st_uid;
     unsigned int st_gid;

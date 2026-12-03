@@ -35,6 +35,7 @@
 extern "C" {
 #endif
 typedef struct file_impl FILE;
+#define __DEFINED_FILE
 
 extern FILE *stdin;
 extern FILE *stdout;
