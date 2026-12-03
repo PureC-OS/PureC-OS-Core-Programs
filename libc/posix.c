@@ -88,6 +88,8 @@ int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
 
 pid_t vfork(void) { return fork(); }
 
+int __purec_fs_errno(int32_t status, int fallback);
+
 int chmod(const char *path, unsigned int mode)
 {
     if (!path)
@@ -95,9 +97,10 @@ int chmod(const char *path, unsigned int mode)
         errno = EFAULT;
         return -1;
     }
-    if (pc_chmod(path, mode & 07777) < 0)
+    int32_t status = pc_chmod(path, mode & 07777);
+    if (status < 0)
     {
-        errno = ENOENT;
+        errno = __purec_fs_errno(status, ENOENT);
         return -1;
     }
     return 0;
