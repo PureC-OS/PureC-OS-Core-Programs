@@ -1,5 +1,6 @@
 #pragma once
 #include <sys/types.h>
+#include <endian.h>
 
 #ifndef MAXPATHLEN
 #define MAXPATHLEN 4096
