@@ -25,7 +25,7 @@ DESC = {
 }
 
 CORE = ["libc", "libpurecrypt", "init", "sh", "coreutils", "net-tools", "disk-utils", "accounts", "system", "installer", "core-tests", "monitor", "strace"]
-DEPS = {"core-tests": ["libc"], "monitor": ["libc", "libgui", "video-backend"], "strace": ["libc", "libgui", "video-backend"], "base": ["libc", "init", "sh", "coreutils", "net-tools", "disk-utils", "accounts", "system", "pkg"]}
+DEPS = {"core-tests": ["libc"], "monitor": ["libc", "libgui>=2.2.4", "video-backend"], "strace": ["libc", "libgui>=2.2.4", "video-backend"], "base": ["libc", "init", "sh", "coreutils", "net-tools", "disk-utils", "accounts", "system", "pkg"]}
 LIBS = {
     "libc": [("lib", "lib/libpurec.so*", True), ("lib", "lib/ld-purec.so.1", True)],
     "libpurecrypt": [("usr/lib", "lib/libpurecrypt.so*", True)],

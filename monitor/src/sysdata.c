@@ -269,21 +269,19 @@ static uint64_t prev_ms_for(uint32_t pid, bool *found)
     return 0;
 }
 
-static void update_procs(uint32_t dt_ms)
+static int scan_procs(const char *base, struct prev_cpu *next, int count, uint32_t dt_ms)
 {
-    DIR *d = opendir("/proc");
+    DIR *d = opendir(base);
     if (!d)
-        return;
-    static struct prev_cpu next[MAX_PROCS];
-    int count = 0;
+        return count;
     struct dirent *e;
     static char text[1024];
     int cores = g_sys.online_cores > 0 ? g_sys.online_cores : 1;
     while ((e = readdir(d)) && count < MAX_PROCS) {
         if (e->d_name[0] < '0' || e->d_name[0] > '9')
             continue;
-        char path[48];
-        snprintf(path, sizeof(path), "/proc/%s/status", e->d_name);
+        char path[64];
+        snprintf(path, sizeof(path), "%s/%s/status", base, e->d_name);
         if (!u_read_file(path, text, sizeof(text)))
             continue;
         struct proc_info *p = &g_sys.procs[count];
@@ -337,6 +335,14 @@ static void update_procs(uint32_t dt_ms)
         count++;
     }
     closedir(d);
+    return count;
+}
+
+static void update_procs(uint32_t dt_ms)
+{
+    static struct prev_cpu next[MAX_PROCS];
+    int count = scan_procs("/proc", next, 0, dt_ms);
+    count = scan_procs("/proc/kernel", next, count, dt_ms);
     memcpy(prev_procs, next, sizeof(struct prev_cpu) * (size_t)count);
     prev_count = count;
     g_sys.nprocs = count;
