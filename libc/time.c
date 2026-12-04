@@ -42,6 +42,12 @@ int clock_gettime(int clock_id, struct timespec *out) {
     return 0;
 }
 
+int timespec_get(struct timespec *out, int base) {
+    if (base != TIME_UTC || !out) return 0;
+    if (clock_gettime(CLOCK_REALTIME, out) != 0) return 0;
+    return base;
+}
+
 time_t time(time_t *result) {
     struct time_info info;
     time_t now = time_read(&info) ? (time_t)info.unix_seconds

@@ -4,6 +4,7 @@
 #include "include/hosted/string.h"
 #include "include/hosted/ctype.h"
 #include "include/hosted/errno.h"
+#include "include/hosted/inttypes.h"
 #include "include/purec.h"
 #include <limits.h>
 #include <stdbool.h>
@@ -116,16 +117,23 @@ unsigned long long strtoull(const char *text, char **end, int base) {
 }
 
 // intmax_t is 64-bit here (see hosted/inttypes.h).
-long long strtoimax(const char *text, char **end, int base) {
-    return (long long)strtol(text, end, base);
+intmax_t strtoimax(const char *text, char **end, int base) {
+    return (intmax_t)strtol(text, end, base);
 }
 
-unsigned long long strtoumax(const char *text, char **end, int base) {
-    return (unsigned long long)strtoul(text, end, base);
+uintmax_t strtoumax(const char *text, char **end, int base) {
+    return (uintmax_t)strtoul(text, end, base);
 }
 
-long long imaxabs(long long value) {
+intmax_t imaxabs(intmax_t value) {
     return value < 0 ? -value : value;
+}
+
+imaxdiv_t imaxdiv(intmax_t numerator, intmax_t denominator) {
+    imaxdiv_t result;
+    result.quot = numerator / denominator;
+    result.rem = numerator % denominator;
+    return result;
 }
 
 double strtod(const char *text, char **end) {

@@ -3,6 +3,7 @@
 // Latin Extended, Greek, Cyrillic and the common CJK/Hangul ranges.
 
 #include "include/hosted/errno.h"
+#include "include/hosted/inttypes.h"
 #include "include/hosted/stdio.h"
 #include "include/hosted/stdlib.h"
 #include "include/hosted/string.h"
@@ -729,6 +730,8 @@ WIDE_INTEGER(wcstol, long, strtol)
 WIDE_INTEGER(wcstoul, unsigned long, strtoul)
 WIDE_INTEGER(wcstoll, long long, strtoll)
 WIDE_INTEGER(wcstoull, unsigned long long, strtoull)
+WIDE_INTEGER(wcstoimax, intmax_t, strtoimax)
+WIDE_INTEGER(wcstoumax, uintmax_t, strtoumax)
 
 #define WIDE_FLOAT(name, type, narrow)                                         \
     type name(const wchar_t *text, wchar_t **end)                              \

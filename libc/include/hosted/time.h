@@ -41,7 +41,10 @@ struct itimerspec {
     struct timespec it_value;
 };
 
+#define TIME_UTC 1
+
 int clock_gettime(int clock_id, struct timespec *out);
+int timespec_get(struct timespec *out, int base);
 int clock_settime(int clock_id, const struct timespec *value);
 int nanosleep(const struct timespec *request, struct timespec *remaining);
 #define TIMER_ABSTIME 1

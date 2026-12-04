@@ -1,6 +1,7 @@
 #pragma once
 // PureC hosted libc: inttypes (TCC's elf.h needs PRI/SCN macros).
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -8,6 +9,11 @@ extern "C" {
 #endif
 typedef int64_t intmax_t;
 typedef uint64_t uintmax_t;
+
+typedef struct {
+    intmax_t quot;
+    intmax_t rem;
+} imaxdiv_t;
 
 #define PRIdPTR "ld"
 #define PRIiPTR "li"
@@ -74,6 +80,9 @@ typedef uint64_t uintmax_t;
 intmax_t imaxabs(intmax_t value);
 intmax_t strtoimax(const char *text, char **end, int base);
 uintmax_t strtoumax(const char *text, char **end, int base);
+imaxdiv_t imaxdiv(intmax_t numerator, intmax_t denominator);
+intmax_t wcstoimax(const wchar_t *text, wchar_t **end, int base);
+uintmax_t wcstoumax(const wchar_t *text, wchar_t **end, int base);
 #ifdef __cplusplus
 }
 #endif
