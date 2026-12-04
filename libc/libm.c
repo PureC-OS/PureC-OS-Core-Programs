@@ -1116,7 +1116,6 @@ long double erfl(long double x) {
 long double erfcl(long double x) {
     if (ld_is_nan(x)) return x;
     if (x < 0.5L) return 1.0L - erfl(x);
-    if (x < 2.0L) return 1.0L - erf_series(x);
     if (x > 110.0L) return 0.0L;
     return erfc_fraction(x);
 }
@@ -1140,16 +1139,76 @@ static long double stirling_lgamma(long double x) {
     return (x - 0.5L) * logl(x) - x + LDBL_HALF_LN_2PI + series;
 }
 
-static long double lgamma_positive(long double x) {
-    if (x == 1.0L || x == 2.0L) return 0.0L;
-    if (x >= 20.0L) return stirling_lgamma(x);
-    long double product = 1.0L;
-    long double z = x;
-    while (z < 20.0L) {
-        product *= z;
-        z += 1.0L;
+static const long double lgamma_two_series[] = {
+    0xd8773039049e70b6p-65L,
+    0xa51a6625307d3231p-65L,
+    -0x89f000d2abb03409p-67L,
+    0xa8991563ec241b60p-69L,
+    -0xf2027e10c7af8c37p-71L,
+    0xbd6eb756db617ea5p-72L,
+    -0x9c562e15fc703e76p-73L,
+    0x859b57c31cb745f3p-74L,
+    -0xe9fea63b697e3e38p-76L,
+    0xd093d878beb2d19dp-77L,
+    -0xbc6f2debe40f7797p-78L,
+    0xac06e77337581126p-79L,
+    -0x9e5e4b1e7112142bp-80L,
+    0x92cbd1cf9a555c81p-81L,
+    -0x88d975bb3caa08e4p-82L,
+    0x803266f5917879d0p-83L,
+    -0xf13006c9e7e975dap-85L,
+    0xe3b5dd9f83d26bb3p-86L,
+    -0xd7ad365dfc54bb2cp-87L,
+    0xccdc9e1038587a06p-88L,
+    -0xc31639a6f9f56366p-89L,
+    0xba34ed667d6e6593p-90L,
+    -0xb21a54223d75681bp-91L,
+    0xaaad43bffe9614f1p-92L,
+    -0xa3d8b3c92c68720ap-93L,
+    0x9d8ae9597e085e28p-94L,
+    -0x97b4d4fd5f1efcbdp-95L,
+    0x92499519ba1a620cp-96L,
+    -0x8d3e13761291e29fp-97L,
+    0x8888b7349f6cbc72p-98L,
+    -0x8421265e2a1ec141p-99L,
+    0x80001371fb227a6bp-100L,
+    -0xf83e28a7e4f8505dp-102L,
+    0xf0f1013557e6bd3bp-103L,
+    -0xea0eab72f7170ebcp-104L,
+    0xe38e3fb78871b5fep-105L,
+    -0xdd67cd13de44d6b6p-106L,
+    0xd79438c5086b7141p-107L,
+    -0xd20d22b01f2dad3bp-108L,
+    0xccccce038b77458cp-109L,
+    -0xc7ce0d46fcebbf31p-110L,
+    0xc30c314694482663p-111L,
+    -0xbe82fa618e2b02e3p-112L,
+    0xba2e8bdab5d2533ap-113L,
+    -0xb60b60da6b22b35ep-114L,
+    0xb21642e011ece444p-115L,
+    -0xae4c416c12f4e4d2p-116L
+};
+
+static long double lgamma_near_two(long double z) {
+    size_t count = sizeof(lgamma_two_series) / sizeof(lgamma_two_series[0]);
+    long double sum = 0.0L;
+    while (count > 0) {
+        count--;
+        sum = sum * z + lgamma_two_series[count];
     }
-    return stirling_lgamma(z) - logl(product);
+    return sum * z;
+}
+
+static long double lgamma_positive(long double x) {
+    if (x >= 20.0L) return stirling_lgamma(x);
+    if (x < 0.5L) return lgamma_near_two(x) - (logl(x) + log1pl(x));
+    if (x < 1.5L) return lgamma_near_two(x - 1.0L) - log1pl(x - 1.0L);
+    long double product = 1.0L;
+    while (x >= 2.5L) {
+        x -= 1.0L;
+        product *= x;
+    }
+    return logl(product) + lgamma_near_two(x - 2.0L);
 }
 
 static long double lgamma_core(long double x, int *sign) {
@@ -1159,6 +1218,16 @@ static long double lgamma_core(long double x, int *sign) {
     if (x <= 0.0L && truncl(x) == x) {
         if (x == 0.0L && ld_neg(x)) *sign = -1;
         return ld_inf(false);
+    }
+    if (x < 0.0L && x > -100.0L) {
+        long double z = x;
+        long double denominator = 1.0L;
+        while (z < 1.5L) {
+            denominator *= z;
+            z += 1.0L;
+        }
+        if (denominator < 0.0L) *sign = -1;
+        return lgamma_near_two(z - 2.0L) - logl(fabsl(denominator));
     }
     if (x < 0.0L) {
         long double s = ld_sinpi(x);
@@ -1183,14 +1252,19 @@ long double tgammal(long double x) {
     if (ld_is_inf(x)) return x > 0.0L ? x : ld_nan();
     if (x < 0.0L && truncl(x) == x) return ld_nan();
     if (x > 1755.5L) return ld_inf(false);
-    if (x <= 21.0L && x >= 1.0L && truncl(x) == x) {
-        long double product = 1.0L;
-        for (long double k = 2.0L; k < x; k += 1.0L) product *= k;
-        return product;
+    if (x < -1760.0L) return fmodl(floorl(x), 2.0L) != 0.0L ? -0.0L : 0.0L;
+    long double z = x;
+    long double numerator = 1.0L;
+    long double denominator = 1.0L;
+    while (z >= 2.5L) {
+        z -= 1.0L;
+        numerator *= z;
     }
-    int sign;
-    long double r = expl(lgamma_core(x, &sign));
-    return sign < 0 ? -r : r;
+    while (z < 1.5L) {
+        denominator *= z;
+        z += 1.0L;
+    }
+    return numerator / denominator * expl(lgamma_near_two(z - 2.0L));
 }
 
 double asinh(double x) { return (double)asinhl((long double)x); }
