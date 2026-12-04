@@ -8,6 +8,7 @@
 #include "include/hosted/spawn.h"
 #include "include/hosted/stdio.h"
 #include "include/hosted/sys/wait.h"
+#include "include/hosted/sys/time.h"
 #include "include/purec.h"
 #include <stdarg.h>
 #include <stdbool.h>
@@ -99,8 +100,17 @@ int pause(void) {
 }
 
 unsigned int alarm(unsigned int seconds) {
-    (void)seconds;
-    return 0;
+    struct itimerval value;
+    struct itimerval old;
+    memset(&value, 0, sizeof(value));
+    memset(&old, 0, sizeof(old));
+    value.it_value.tv_sec = (time_t)seconds;
+    if (setitimer(ITIMER_REAL, &value, &old) < 0)
+        return 0;
+    unsigned int left = (unsigned int)old.it_value.tv_sec;
+    if (old.it_value.tv_usec > 0)
+        left++;
+    return left;
 }
 
 int execve(const char *path, char *const *argv, char *const *envp) {

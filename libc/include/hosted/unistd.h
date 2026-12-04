@@ -132,6 +132,7 @@ int execl(const char *path, const char *argument, ...);
 int execlp(const char *file, const char *argument, ...);
 int pause(void);
 unsigned int alarm(unsigned int seconds);
+useconds_t ualarm(useconds_t usecs, useconds_t interval);
 
 #define F_OK 0
 #define R_OK 4

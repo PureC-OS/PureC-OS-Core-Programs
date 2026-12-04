@@ -10,11 +10,14 @@
 
 extern void __purec_sigreturn(void);
 
+#define PC_STR_(value) #value
+#define PC_STR(value) PC_STR_(value)
+
 __asm__(
     ".text\n"
     ".global __purec_sigreturn\n"
     "__purec_sigreturn:\n"
-    "    movl $338, %eax\n"
+    "    movl $" PC_STR(SYS_SIGRETURN) ", %eax\n"
     "    syscall\n"
     "    hlt\n");
 

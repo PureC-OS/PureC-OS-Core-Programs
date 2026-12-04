@@ -255,19 +255,40 @@ char *getpass(const char *prompt)
 
 int setitimer(int which, const struct itimerval *value, struct itimerval *old)
 {
-    (void)which;
-    (void)value;
-    if (old)
-        memset(old, 0, sizeof(*old));
+    int64_t result = pc_syscall(SYS_SETITIMER, (uint64_t)(uint32_t)which,
+                                (uint64_t)(uintptr_t)value,
+                                (uint64_t)(uintptr_t)old);
+    if (result < 0)
+    {
+        errno = (int)-result;
+        return -1;
+    }
     return 0;
 }
 
 int getitimer(int which, struct itimerval *value)
 {
-    (void)which;
-    if (value)
-        memset(value, 0, sizeof(*value));
+    int64_t result = pc_syscall(SYS_GETITIMER, (uint64_t)(uint32_t)which,
+                                (uint64_t)(uintptr_t)value, 0);
+    if (result < 0)
+    {
+        errno = (int)-result;
+        return -1;
+    }
     return 0;
+}
+
+useconds_t ualarm(useconds_t usecs, useconds_t interval)
+{
+    struct itimerval value;
+    struct itimerval old;
+    value.it_value.tv_sec = (time_t)(usecs / 1000000u);
+    value.it_value.tv_usec = (suseconds_t)(usecs % 1000000u);
+    value.it_interval.tv_sec = (time_t)(interval / 1000000u);
+    value.it_interval.tv_usec = (suseconds_t)(interval % 1000000u);
+    if (setitimer(ITIMER_REAL, &value, &old) < 0)
+        return (useconds_t)-1;
+    return (useconds_t)(old.it_value.tv_sec * 1000000L + old.it_value.tv_usec);
 }
 
 pid_t tcgetpgrp(int fd)
