@@ -3,6 +3,7 @@
 // (SYS_POLL).
 
 #include "include/hosted/errno.h"
+#include "include/hosted/fcntl.h"
 #include "include/hosted/poll.h"
 #include "include/hosted/sys/ioctl.h"
 #include "include/hosted/sys/select.h"
@@ -68,6 +69,19 @@ int ioctl(int fd, unsigned long request, ...)
     va_start(arguments, request);
     void *argument = va_arg(arguments, void *);
     va_end(arguments);
+    if (request == FIONBIO)
+    {
+        if (!argument)
+        {
+            errno = EFAULT;
+            return -1;
+        }
+        int flags = fcntl(fd, F_GETFL);
+        if (flags < 0)
+            return -1;
+        flags = *(const int *)argument ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
+        return fcntl(fd, F_SETFL, flags) < 0 ? -1 : 0;
+    }
     if (require_console(fd) < 0)
         return -1;
     return syscall_result(pc_syscall(SYS_TTY_IOCTL, (uint64_t)request,
