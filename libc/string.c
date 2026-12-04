@@ -220,6 +220,7 @@ char *strerror(int code) {
         case ENOSPC: return "No space left on device";
         case ESPIPE: return "Illegal seek";
         case EROFS: return "Read-only file system";
+        case EPROTO: return "Protocol error";
         case EPIPE: return "Broken pipe";
         case EDOM: return "Math argument out of domain";
         case ERANGE: return "Math result not representable";
