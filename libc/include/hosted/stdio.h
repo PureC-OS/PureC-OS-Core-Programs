@@ -37,6 +37,11 @@ extern "C" {
 typedef struct file_impl FILE;
 #define __DEFINED_FILE
 
+typedef struct {
+    off_t offset;
+    int state;
+} fpos_t;
+
 extern FILE *stdin;
 extern FILE *stdout;
 extern FILE *stderr;
@@ -56,6 +61,8 @@ int fseek(FILE *stream, long offset, int origin);
 long ftell(FILE *stream);
 int fseeko(FILE *stream, off_t offset, int origin);
 off_t ftello(FILE *stream);
+int fgetpos(FILE *stream, fpos_t *position);
+int fsetpos(FILE *stream, const fpos_t *position);
 ssize_t getline(char **line, size_t *capacity, FILE *stream);
 ssize_t getdelim(char **line, size_t *capacity, int delimiter, FILE *stream);
 
@@ -87,6 +94,8 @@ int sscanf(const char *input, const char *format, ...);
 int vsscanf(const char *input, const char *format, va_list args);
 int fscanf(FILE *stream, const char *format, ...);
 int vfscanf(FILE *stream, const char *format, va_list args);
+int scanf(const char *format, ...);
+int vscanf(const char *format, va_list args);
 int vprintf(const char *format, va_list args);
 int fileno(FILE *stream);
 int setvbuf(FILE *stream, char *buffer, int mode, size_t size);

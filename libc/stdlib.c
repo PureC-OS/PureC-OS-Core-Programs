@@ -478,4 +478,30 @@ int putenv(char *entry) {
 double atof(const char *text) { return strtod(text, 0); }
 
 void _exit(int status) { pc_exit(status); for (;;) { } }
+void _Exit(int status) { pc_exit(status); for (;;) { } }
+
+static void (**quick_exit_handlers)(void);
+static size_t quick_exit_count;
+static size_t quick_exit_capacity;
+
+int at_quick_exit(void (*function)(void)) {
+    if (!function) return -1;
+    if (quick_exit_count == quick_exit_capacity) {
+        size_t capacity = quick_exit_capacity ? quick_exit_capacity * 2 : 8;
+        void (**grown)(void) = (void (**)(void))realloc(quick_exit_handlers, capacity * sizeof(*grown));
+        if (!grown) return -1;
+        quick_exit_handlers = grown;
+        quick_exit_capacity = capacity;
+    }
+    quick_exit_handlers[quick_exit_count++] = function;
+    return 0;
+}
+
+void quick_exit(int status) {
+    while (quick_exit_count > 0) {
+        quick_exit_count--;
+        quick_exit_handlers[quick_exit_count]();
+    }
+    _Exit(status);
+}
 void abort(void) { pc_exit(134); }

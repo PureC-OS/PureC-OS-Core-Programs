@@ -378,6 +378,10 @@ static void rewind_nolock(FILE *stream) {
 
 static int fgetc_nolock(FILE *stream) {
     if (!stream) { errno = EINVAL; return EOF; }
+    if (stream->has_pushed) {
+        stream->has_pushed = false;
+        return stream->pushed;
+    }
     if (stream == stdin) {
         stdio_init_std();
         if (stdin_is_console()) {
@@ -998,26 +1002,31 @@ int vprintf(const char *format, va_list args) {
     return vfprintf(stdout, format, args);
 }
 
-size_t stdio_stream_peek(FILE *stream, char *out, size_t capacity) {
-    stdio_init_std();
-    if (!stream || !stream->readable) return 0;
-    if (stream->has_pushed) return 0;
-    if (stream == stdin && stdin_is_console()) return 0;
-    if (!stream->reading || stream->position >= stream->length) {
-        stream->reading = false;
-        stream->length = stream->position = 0;
-        if (fill_read(stream) != 0) return 0;
+bool stdio_stream_unread(FILE *stream, size_t count) {
+    if (!stream) return false;
+    stream_enter(&stream->lock);
+    bool done = false;
+    if (stream->reading && !stream->has_pushed && stream->position >= count) {
+        stream->position -= count;
+        stream->eof = false;
+        done = true;
     }
-    size_t available = stream->length - stream->position;
-    if (available > capacity) available = capacity;
-    memcpy(out, stream->buffer + stream->position, available);
-    return available;
+    stream_leave(&stream->lock);
+    return done;
 }
 
-void stdio_stream_advance(FILE *stream, size_t count) {
-    if (!stream) return;
-    stream->position += count;
-    if (stream->position > stream->length) stream->position = stream->length;
+int fgetpos(FILE *stream, fpos_t *position) {
+    if (!position) { errno = EINVAL; return -1; }
+    off_t offset = ftello(stream);
+    if (offset < 0) return -1;
+    position->offset = offset;
+    position->state = 0;
+    return 0;
+}
+
+int fsetpos(FILE *stream, const fpos_t *position) {
+    if (!position) { errno = EINVAL; return -1; }
+    return fseeko(stream, position->offset, SEEK_SET);
 }
 
 int printf(const char *format, ...) {
