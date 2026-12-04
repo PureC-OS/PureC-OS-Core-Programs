@@ -6,6 +6,7 @@
 
 #define HUGE_VAL (__builtin_huge_val())
 #define HUGE_VALF (__builtin_huge_valf())
+#define HUGE_VALL (__builtin_huge_vall())
 #ifndef INFINITY
 #define INFINITY (__builtin_huge_valf())
 #endif
@@ -31,6 +32,12 @@
 #define FP_ZERO 2
 #define FP_SUBNORMAL 3
 #define FP_NORMAL 4
+
+#define FP_ILOGB0 (-2147483647 - 1)
+#define FP_ILOGBNAN (-2147483647 - 1)
+
+typedef float float_t;
+typedef double double_t;
 
 #define isnan(x) __builtin_isnan(x)
 #define isinf(x) __builtin_isinf(x)
@@ -85,6 +92,23 @@ double atan2(double y, double x);
 double sinh(double value);
 double cosh(double value);
 double tanh(double value);
+double asinh(double value);
+double acosh(double value);
+double atanh(double value);
+double erf(double value);
+double erfc(double value);
+double lgamma(double value);
+double tgamma(double value);
+double fma(double x, double y, double z);
+double remainder(double x, double y);
+double remquo(double x, double y, int *quotient);
+double nextafter(double x, double y);
+double nexttoward(double x, long double y);
+int ilogb(double value);
+double logb(double value);
+double scalbln(double value, long exponent);
+
+extern int signgam;
 
 float fabsf(float value);
 float floorf(float value);
@@ -128,6 +152,81 @@ float atan2f(float y, float x);
 float sinhf(float value);
 float coshf(float value);
 float tanhf(float value);
+float asinhf(float value);
+float acoshf(float value);
+float atanhf(float value);
+float erff(float value);
+float erfcf(float value);
+float lgammaf(float value);
+float tgammaf(float value);
+float fmaf(float x, float y, float z);
+float remainderf(float x, float y);
+float remquof(float x, float y, int *quotient);
+float nextafterf(float x, float y);
+float nexttowardf(float x, long double y);
+int ilogbf(float value);
+float logbf(float value);
+float scalblnf(float value, long exponent);
+long long llrintf(float value);
+
+long double fabsl(long double value);
+long double floorl(long double value);
+long double ceill(long double value);
+long double truncl(long double value);
+long double roundl(long double value);
+long double rintl(long double value);
+long double nearbyintl(long double value);
+long lroundl(long double value);
+long long llroundl(long double value);
+long lrintl(long double value);
+long long llrintl(long double value);
+long double fmodl(long double x, long double y);
+long double remainderl(long double x, long double y);
+long double remquol(long double x, long double y, int *quotient);
+long double ldexpl(long double value, int exponent);
+long double scalbnl(long double value, int exponent);
+long double scalblnl(long double value, long exponent);
+long double frexpl(long double value, int *exponent);
+long double modfl(long double value, long double *whole);
+long double copysignl(long double value, long double sign);
+long double fmaxl(long double x, long double y);
+long double fminl(long double x, long double y);
+long double fdiml(long double x, long double y);
+long double fmal(long double x, long double y, long double z);
+long double nanl(const char *tag);
+long double nextafterl(long double x, long double y);
+long double nexttowardl(long double x, long double y);
+int ilogbl(long double value);
+long double logbl(long double value);
+
+long double sqrtl(long double value);
+long double cbrtl(long double value);
+long double hypotl(long double x, long double y);
+long double powl(long double base, long double exponent);
+long double expl(long double value);
+long double exp2l(long double value);
+long double expm1l(long double value);
+long double logl(long double value);
+long double log2l(long double value);
+long double log10l(long double value);
+long double log1pl(long double value);
+long double sinl(long double value);
+long double cosl(long double value);
+long double tanl(long double value);
+long double asinl(long double value);
+long double acosl(long double value);
+long double atanl(long double value);
+long double atan2l(long double y, long double x);
+long double sinhl(long double value);
+long double coshl(long double value);
+long double tanhl(long double value);
+long double asinhl(long double value);
+long double acoshl(long double value);
+long double atanhl(long double value);
+long double erfl(long double value);
+long double erfcl(long double value);
+long double lgammal(long double value);
+long double tgammal(long double value);
 #ifdef __cplusplus
 }
 #endif
