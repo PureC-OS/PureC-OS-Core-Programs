@@ -1025,11 +1025,11 @@ static int do_install(void)
     printf("\n== Boot loader (root=UUID=) ==\n");
     char root_part[sizeof(cfg.disk.name) + 4];
     snprintf(root_part, sizeof(root_part), "%s2", cfg.disk.name);
-    char *mkinit[] = {"/sbin/mkinitcpio", "-u", "-r", root_part, "-b", "/boot", NULL};
+    char *mkinit[] = {"/sbin/mkinitcpio", "-g", "-u", "-r", root_part, "-b", "/boot", NULL};
     if (run(mkinit) != 0) {
         warnings = true;
         printf("WARNING: mkinitcpio failed; the installed system may boot the live initramfs.\n"
-               "After booting it, run: mkinitcpio -u -r %s\n", root_part);
+               "After booting it, run: mkinitcpio -g -u -r %s\n", root_part);
     }
     if (cfg.desktop && cfg.userspace_url[0] && !add_trusted_line(USERSPACE_PKG, cfg.userspace_url)) {
         warnings = true;
