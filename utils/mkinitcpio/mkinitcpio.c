@@ -723,7 +723,23 @@ static int install_kernel(const char *root, const char *boot, bool dry, struct k
     util_join(mods, sizeof(mods), dir, "modules");
     util_join(lib, sizeof(lib), root[0] ? root : "/", "lib/modules");
     util_join(target, sizeof(target), lib, k->version);
-    return install_modules(mods, target, dry);
+    if (install_modules(mods, target, dry))
+        return 1;
+
+    char seed[UTIL_PATH], etc[UTIL_PATH], conf[UTIL_PATH];
+    util_join(seed, sizeof(seed), dir, "manifest.conf");
+    util_join(etc, sizeof(etc), root[0] ? root : "/", "etc/kernel");
+    util_join(conf, sizeof(conf), etc, "manifest.conf");
+    if (util_exists(conf) || !util_exists(seed))
+        return 0;
+    if (dry) {
+        printf("would create %s\n", conf);
+        return 0;
+    }
+    if (mkdir_p(etc) || copy_file(seed, conf))
+        return util_err("%s: cannot create the boot module list", conf);
+    printf("created %s\n", conf);
+    return 0;
 }
 
 static int cpio_entry(struct buf *b, uint32_t *ino, const char *name, uint32_t mode, const void *data, size_t size)
