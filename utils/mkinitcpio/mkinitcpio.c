@@ -4,8 +4,6 @@
 #include <sys/stat.h>
 
 #define SECTOR 512u
-#define TEXT_MAX 16384
-#define ENTRY_MAX 32
 
 static const char *conf_paths[] = {"limine.conf", "EFI/BOOT/limine.conf", "boot/limine/limine.conf"};
 #define CONF_COUNT (sizeof(conf_paths) / sizeof(conf_paths[0]))
@@ -192,151 +190,238 @@ static int assign_uuid(const struct root *r, uint8_t uuid[16])
     return 0;
 }
 
-static bool starts_with(const char *s, const char *prefix)
+struct buf {
+    char *p;
+    size_t n, cap;
+};
+
+static int buf_grow(struct buf *b, size_t extra)
 {
-    return strncmp(s, prefix, strlen(prefix)) == 0;
+    if (b->n + extra + 1 <= b->cap)
+        return 0;
+    size_t cap = b->cap ? b->cap : 256;
+    while (cap < b->n + extra + 1)
+        cap *= 2;
+    char *p = realloc(b->p, cap);
+    if (!p)
+        return util_err("out of memory");
+    b->p = p;
+    b->cap = cap;
+    return 0;
 }
 
-static size_t emit(char *out, size_t cap, size_t pos, const char *s, size_t n)
+static int buf_add(struct buf *b, const void *s, size_t n)
 {
-    if (pos + n >= cap)
-        return cap;
-    memcpy(out + pos, s, n);
-    return pos + n;
+    if (buf_grow(b, n))
+        return 1;
+    if (n)
+        memcpy(b->p + b->n, s, n);
+    b->n += n;
+    b->p[b->n] = '\0';
+    return 0;
 }
 
-static int rewrite(const char *text, size_t len, const char *uuid, char *out, size_t cap)
+static int buf_addf(struct buf *b, const char *fmt, ...)
 {
-    const char *lines[512];
-    size_t lens[512];
-    int count = 0;
-    size_t start = 0;
-    for (size_t i = 0; i <= len; i++) {
-        if (i == len || text[i] == '\n') {
-            if (i == len && start == len)
-                break;
-            if (count >= 512)
-                return -1;
-            lines[count] = text + start;
-            lens[count] = i - start;
-            if (lens[count] && lines[count][lens[count] - 1] == '\r')
-                lens[count]--;
+    char probe[1];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(probe, sizeof(probe), fmt, ap);
+    va_end(ap);
+    if (n < 0)
+        return util_err("format error");
+    if (buf_grow(b, (size_t)n))
+        return 1;
+    va_start(ap, fmt);
+    vsnprintf(b->p + b->n, (size_t)n + 1, fmt, ap);
+    va_end(ap);
+    b->n += (size_t)n;
+    return 0;
+}
+
+static int buf_pad(struct buf *b)
+{
+    while (b->n % 4)
+        if (buf_add(b, "", 1))
+            return 1;
+    return 0;
+}
+
+static char *read_all(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return (util_perr(path), NULL);
+    struct buf b = {0};
+    char chunk[4096];
+    size_t got;
+    while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0)
+        if (buf_add(&b, chunk, got)) {
+            fclose(f);
+            free(b.p);
+            return NULL;
+        }
+    fclose(f);
+    if (!b.p && buf_grow(&b, 0))
+        return NULL;
+    if (b.p)
+        b.p[b.n] = '\0';
+    *len = b.n;
+    return b.p;
+}
+
+static int rewrite(const char *text, size_t len, const char *uuid, struct buf *out)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < len; i++)
+        if (text[i] == '\n')
             count++;
+    if (len && text[len - 1] != '\n')
+        count++;
+    const char **lines = malloc((count + 1) * sizeof(*lines));
+    size_t *lens = malloc((count + 1) * sizeof(*lens));
+    if (!lines || !lens) {
+        free(lines);
+        free(lens);
+        return util_err("out of memory");
+    }
+    size_t start = 0, c = 0, entries = 0;
+    for (size_t i = 0; i <= len && c < count; i++) {
+        if (i == len || text[i] == '\n') {
+            lines[c] = text + start;
+            lens[c] = i - start;
+            if (lens[c] && lines[c][lens[c] - 1] == '\r')
+                lens[c]--;
+            if (lens[c] && lines[c][0] == '/')
+                entries++;
+            c++;
             start = i + 1;
         }
     }
-    bool has_cmdline[ENTRY_MAX] = {false};
-    int entry = 0;
-    for (int i = 0; i < count; i++) {
-        char line[512];
-        size_t n = lens[i] < sizeof(line) - 1 ? lens[i] : sizeof(line) - 1;
-        memcpy(line, lines[i], n);
-        line[n] = '\0';
-        if (line[0] == '/') {
-            if (++entry >= ENTRY_MAX)
-                return -1;
+    bool *has_cmdline = calloc(entries + 2, sizeof(bool));
+    if (!has_cmdline) {
+        free(lines);
+        free(lens);
+        return util_err("out of memory");
+    }
+    size_t entry = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (lens[i] && lines[i][0] == '/') {
+            entry++;
             continue;
         }
-        const char *p = line;
-        while (*p == ' ' || *p == '\t')
-            p++;
-        if (entry > 0 && starts_with(p, "cmdline:"))
+        size_t k = 0;
+        while (k < lens[i] && (lines[i][k] == ' ' || lines[i][k] == '\t'))
+            k++;
+        if (entry > 0 && lens[i] - k >= 8 && !strncmp(lines[i] + k, "cmdline:", 8))
             has_cmdline[entry] = true;
     }
     char token[64];
     snprintf(token, sizeof(token), "root=UUID=%s", uuid);
-    size_t pos = 0;
+    int rc = 0;
     entry = 0;
-    for (int i = 0; i < count; i++) {
-        char line[512];
-        size_t n = lens[i] < sizeof(line) - 1 ? lens[i] : sizeof(line) - 1;
-        memcpy(line, lines[i], n);
-        line[n] = '\0';
-        const char *p = line;
-        while (*p == ' ' || *p == '\t')
-            p++;
-        if (line[0] == '/') {
+    for (size_t i = 0; i < count && !rc; i++) {
+        size_t k = 0;
+        while (k < lens[i] && (lines[i][k] == ' ' || lines[i][k] == '\t'))
+            k++;
+        if (lens[i] && lines[i][0] == '/') {
             entry++;
-            pos = emit(out, cap, pos, line, n);
-            pos = emit(out, cap, pos, "\n", 1);
-            if (entry < ENTRY_MAX && !has_cmdline[entry]) {
-                char add[128];
-                int m = snprintf(add, sizeof(add), "    cmdline: %s\n", token);
-                pos = emit(out, cap, pos, add, (size_t)m);
+            rc = buf_add(out, lines[i], lens[i]) || buf_add(out, "\n", 1);
+            if (!rc && !has_cmdline[entry])
+                rc = buf_addf(out, "    cmdline: %s\n", token);
+        } else if (entry > 0 && lens[i] - k >= 8 && !strncmp(lines[i] + k, "cmdline:", 8)) {
+            char *rest = malloc(lens[i] + 1);
+            if (!rest) {
+                rc = util_err("out of memory");
+                break;
             }
-        } else if (entry > 0 && starts_with(p, "cmdline:")) {
-            char rest[400];
-            const char *v = p + 8;
-            while (*v == ' ')
+            const char *v = lines[i] + k + 8, *end = lines[i] + lens[i];
+            while (v < end && *v == ' ')
                 v++;
             size_t r = 0;
-            while (*v) {
-                if (starts_with(v, "root=UUID=")) {
-                    while (*v && *v != ' ')
+            while (v < end) {
+                if ((size_t)(end - v) >= 10 && !strncmp(v, "root=UUID=", 10)) {
+                    while (v < end && *v != ' ')
                         v++;
-                    while (*v == ' ')
+                    while (v < end && *v == ' ')
                         v++;
                     continue;
                 }
-                if (r + 1 >= sizeof(rest))
-                    break;
                 rest[r++] = *v++;
             }
             while (r && rest[r - 1] == ' ')
                 r--;
             rest[r] = '\0';
-            char fixed[512];
-            int m = snprintf(fixed, sizeof(fixed), "    cmdline: %s%s%s\n", rest, r ? " " : "", token);
-            pos = emit(out, cap, pos, fixed, (size_t)m);
+            rc = buf_addf(out, "    cmdline: %s%s%s\n", rest, r ? " " : "", token);
+            free(rest);
         } else {
-            pos = emit(out, cap, pos, line, n);
-            pos = emit(out, cap, pos, "\n", 1);
+            rc = buf_add(out, lines[i], lens[i]) || buf_add(out, "\n", 1);
         }
-        if (pos >= cap)
-            return -1;
     }
-    out[pos] = '\0';
-    return (int)pos;
+    free(lines);
+    free(lens);
+    free(has_cmdline);
+    return rc ? -1 : 0;
 }
 
 static int update_file(const char *path, const char *uuid, bool dry)
 {
-    static char text[TEXT_MAX], out[TEXT_MAX];
-    FILE *f = fopen(path, "r");
-    if (!f)
+    if (!util_exists(path))
         return 1;
-    size_t len = fread(text, 1, sizeof(text) - 1, f);
-    bool big = !feof(f);
-    fclose(f);
-    if (big)
-        return (util_err("%s: file is too large", path), -1);
-    int n = rewrite(text, len, uuid, out, sizeof(out));
-    if (n < 0)
+    size_t len;
+    char *text = read_all(path, &len);
+    if (!text)
+        return -1;
+    struct buf out = {0};
+    int n = rewrite(text, len, uuid, &out);
+    free(text);
+    if (n < 0 || !out.p) {
+        free(out.p);
         return (util_err("%s: cannot rewrite the configuration", path), -1);
+    }
     if (dry) {
-        printf("--- %s\n%s", path, out);
+        printf("--- %s\n%s", path, out.p);
+        free(out.p);
         return 0;
     }
-    f = fopen(path, "w");
-    if (!f)
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        free(out.p);
         return (util_perr(path), -1);
-    size_t w = fwrite(out, 1, (size_t)n, f);
-    if (fclose(f) != 0 || w != (size_t)n)
+    }
+    size_t w = fwrite(out.p, 1, out.n, f);
+    bool ok = fclose(f) == 0 && w == out.n;
+    free(out.p);
+    if (!ok)
         return (util_err("%s: write failed", path), -1);
     printf("updated %s\n", path);
     return 0;
 }
 
 #define KERNEL_DIR "usr/lib/kernel"
+#define FALLBACK_INITRD "initfb.cpi"
+#define FALLBACK_VER "kernelfb.ver"
+#define OLD_FALLBACK_VER "kernel-fallback.ver"
 
 struct kconf {
-    char name[64];
-    char version[32];
-    char resolution[32];
-    char fallback_resolution[32];
-    char cmdline[256];
+    char *name;
+    char *version;
+    char *resolution;
+    char *fallback_resolution;
+    char *cmdline;
     int timeout;
 };
+
+static void kset(char **dst, const char *value)
+{
+    char *copy = strdup(value);
+    if (!copy) {
+        util_err("out of memory");
+        exit(1);
+    }
+    free(*dst);
+    *dst = copy;
+}
 
 static void trim(char *s)
 {
@@ -352,11 +437,12 @@ static void trim(char *s)
 
 static void kconf_read(const char *path, struct kconf *k)
 {
-    snprintf(k->name, sizeof(k->name), "PureC OS");
-    k->version[0] = '\0';
-    snprintf(k->resolution, sizeof(k->resolution), "1920x1080x32");
-    snprintf(k->fallback_resolution, sizeof(k->fallback_resolution), "1280x800x32");
-    k->cmdline[0] = '\0';
+    memset(k, 0, sizeof(*k));
+    kset(&k->name, "PureC OS");
+    kset(&k->version, "");
+    kset(&k->resolution, "1920x1080x32");
+    kset(&k->fallback_resolution, "1280x800x32");
+    kset(&k->cmdline, "");
     k->timeout = 10;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -375,15 +461,15 @@ static void kconf_read(const char *path, struct kconf *k)
         trim(key);
         trim(value);
         if (!strcmp(key, "KERNEL_NAME"))
-            snprintf(k->name, sizeof(k->name), "%s", value);
+            kset(&k->name, value);
         else if (!strcmp(key, "KERNEL_VERSION"))
-            snprintf(k->version, sizeof(k->version), "%s", value);
+            kset(&k->version, value);
         else if (!strcmp(key, "KERNEL_RESOLUTION"))
-            snprintf(k->resolution, sizeof(k->resolution), "%s", value);
+            kset(&k->resolution, value);
         else if (!strcmp(key, "KERNEL_FALLBACK_RESOLUTION"))
-            snprintf(k->fallback_resolution, sizeof(k->fallback_resolution), "%s", value);
+            kset(&k->fallback_resolution, value);
         else if (!strcmp(key, "KERNEL_CMDLINE"))
-            snprintf(k->cmdline, sizeof(k->cmdline), "%s", value);
+            kset(&k->cmdline, value);
         else if (!strcmp(key, "KERNEL_TIMEOUT"))
             k->timeout = atoi(value);
     }
@@ -409,7 +495,7 @@ static int vercmp(const char *a, const char *b)
     return 0;
 }
 
-static bool newest_kernel(const char *dir, char *out, size_t cap)
+static bool newest_entry(const char *dir, const char *marker, char *out, size_t cap)
 {
     DIR *d = opendir(dir);
     if (!d)
@@ -419,11 +505,15 @@ static bool newest_kernel(const char *dir, char *out, size_t cap)
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.')
             continue;
-        char conf[UTIL_PATH], sub[UTIL_PATH];
+        char sub[UTIL_PATH], probe[UTIL_PATH];
         util_join(sub, sizeof(sub), dir, e->d_name);
-        util_join(conf, sizeof(conf), sub, "kernel.elf");
-        if (!util_exists(conf))
+        if (marker) {
+            util_join(probe, sizeof(probe), sub, marker);
+            if (!util_exists(probe))
+                continue;
+        } else if (!util_is_dir(sub)) {
             continue;
+        }
         if (!out[0] || vercmp(e->d_name, out) > 0)
             snprintf(out, cap, "%s", e->d_name);
     }
@@ -455,14 +545,18 @@ static bool same_file(const char *a, const char *b)
         return false;
     FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
     bool same = fa && fb;
-    static char ba[65536], bb[65536];
+    char *ba = malloc(65536), *bb = malloc(65536);
+    if (!ba || !bb)
+        same = false;
     while (same) {
-        size_t na = fread(ba, 1, sizeof(ba), fa), nb = fread(bb, 1, sizeof(bb), fb);
+        size_t na = fread(ba, 1, 65536, fa), nb = fread(bb, 1, 65536, fb);
         if (na != nb || memcmp(ba, bb, na))
             same = false;
-        if (na < sizeof(ba))
+        if (na < 65536)
             break;
     }
+    free(ba);
+    free(bb);
     if (fa)
         fclose(fa);
     if (fb)
@@ -493,39 +587,98 @@ static int write_line(const char *path, const char *text)
     return 0;
 }
 
-static int update_if_changed(const char *src, const char *dst, bool dry, const char *what)
+static int mkdir_p(const char *path)
 {
-    if (!util_exists(src) || same_file(src, dst))
-        return 0;
-    if (dry) {
-        printf("would install %s -> %s\n", what, dst);
-        return 0;
+    char *copy = strdup(path);
+    if (!copy)
+        return util_err("out of memory");
+    for (char *p = copy + 1; ; p++) {
+        if (*p == '/' || *p == '\0') {
+            char saved = *p;
+            *p = '\0';
+            if (!util_is_dir(copy) && mkdir(copy, 0755) != 0 && !util_is_dir(copy)) {
+                util_perr(copy);
+                free(copy);
+                return 1;
+            }
+            *p = saved;
+            if (!saved)
+                break;
+        }
     }
-    unlink(dst);
-    if (copy_file(src, dst))
-        return 1;
-    printf("installed %s -> %s\n", what, dst);
+    free(copy);
     return 0;
+}
+
+static int install_modules(const char *mods, const char *target, bool dry)
+{
+    DIR *d = opendir(mods);
+    if (!d)
+        return 0;
+    if (!dry && mkdir_p(target)) {
+        closedir(d);
+        return 1;
+    }
+    int installed = 0, kept = 0, failed = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.')
+            continue;
+        char src[UTIL_PATH], dst[UTIL_PATH];
+        util_join(src, sizeof(src), mods, e->d_name);
+        util_join(dst, sizeof(dst), target, e->d_name);
+        if (!util_exists(src))
+            continue;
+        if (same_file(src, dst)) {
+            kept++;
+            continue;
+        }
+        if (dry) {
+            printf("would install %s -> %s\n", e->d_name, dst);
+            installed++;
+            continue;
+        }
+        unlink(dst);
+        if (copy_file(src, dst)) {
+            failed++;
+            continue;
+        }
+        installed++;
+    }
+    closedir(d);
+    printf("modules in %s: %d installed, %d unchanged\n", target, installed, kept);
+    if (failed)
+        return util_err("%d modules could not be installed into %s", failed, target);
+    return 0;
+}
+
+static void fallback_ver_path(const char *bootdir, char *out, size_t cap)
+{
+    char old[UTIL_PATH];
+    util_join(old, sizeof(old), bootdir, OLD_FALLBACK_VER);
+    util_join(out, cap, bootdir, FALLBACK_VER);
+    if (!util_exists(out) && util_exists(old))
+        snprintf(out, cap, "%s", old);
 }
 
 static int install_kernel(const char *root, const char *boot, bool dry, struct kconf *k, char *previous, size_t pcap)
 {
     char base[UTIL_PATH], version[64], dir[UTIL_PATH], path[UTIL_PATH];
     util_join(base, sizeof(base), root[0] ? root : "/", KERNEL_DIR);
-    if (!newest_kernel(base, version, sizeof(version)))
+    if (!newest_entry(base, "kernel.elf", version, sizeof(version)))
         return util_err("no kernel found in %s", base);
     util_join(dir, sizeof(dir), base, version);
     util_join(path, sizeof(path), dir, "kconfig");
     kconf_read(path, k);
     if (!k->version[0])
-        snprintf(k->version, sizeof(k->version), "%s", version);
+        kset(&k->version, version);
 
     char bootdir[UTIL_PATH], cur[UTIL_PATH], fb[UTIL_PATH], rel[UTIL_PATH], fbrel[UTIL_PATH], src[UTIL_PATH];
     util_join(bootdir, sizeof(bootdir), boot, "boot");
     util_join(cur, sizeof(cur), bootdir, "kernel.elf");
     util_join(fb, sizeof(fb), bootdir, "kernel-fallback.elf");
     util_join(rel, sizeof(rel), bootdir, "kernel.ver");
-    util_join(fbrel, sizeof(fbrel), bootdir, "kernel-fallback.ver");
+    fallback_ver_path(bootdir, fbrel, sizeof(fbrel));
     util_join(src, sizeof(src), dir, "kernel.elf");
     if (!util_is_dir(bootdir))
         return util_err("%s: no boot directory (is the boot partition mounted?)", bootdir);
@@ -539,12 +692,18 @@ static int install_kernel(const char *root, const char *boot, bool dry, struct k
         snprintf(previous, pcap, "%s", current);
     } else {
         if (util_exists(cur)) {
+            char old_initrd[UTIL_PATH], fb_initrd[UTIL_PATH];
+            util_join(old_initrd, sizeof(old_initrd), bootdir, "initramfs.cpio");
+            util_join(fb_initrd, sizeof(fb_initrd), bootdir, FALLBACK_INITRD);
             unlink(fb);
             if (rename(cur, fb) != 0) {
                 if (copy_file(cur, fb))
-                    return 1;
-                unlink(cur);
+                    util_err("no fallback kernel could be kept; the previous kernel is replaced");
+                else
+                    unlink(cur);
             }
+            if (util_exists(old_initrd) && copy_file(old_initrd, fb_initrd))
+                util_err("the fallback kernel keeps no matching initramfs");
             write_line(fbrel, current[0] ? current : "unknown");
         }
         if (copy_file(src, cur)) {
@@ -555,65 +714,200 @@ static int install_kernel(const char *root, const char *boot, bool dry, struct k
         write_line(rel, k->version);
         printf("installed kernel %s -> %s\n", k->version, cur);
     }
-    if (!previous[0])
+    if (!previous[0]) {
+        fallback_ver_path(bootdir, fbrel, sizeof(fbrel));
         read_line(fbrel, previous, pcap);
-
-    char initrd[UTIL_PATH], dst[UTIL_PATH];
-    util_join(initrd, sizeof(initrd), dir, "initramfs.cpio");
-    util_join(dst, sizeof(dst), bootdir, "initramfs.cpio");
-    if (update_if_changed(initrd, dst, dry, "initramfs"))
-        return 1;
-
-    char mods[UTIL_PATH], target[UTIL_PATH];
-    util_join(mods, sizeof(mods), dir, "modules");
-    util_join(target, sizeof(target), root[0] ? root : "/", "lib/modules");
-    DIR *d = opendir(mods);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d))) {
-            if (e->d_name[0] == '.')
-                continue;
-            util_join(src, sizeof(src), mods, e->d_name);
-            util_join(dst, sizeof(dst), target, e->d_name);
-            if (update_if_changed(src, dst, dry, e->d_name)) {
-                closedir(d);
-                return 1;
-            }
-        }
-        closedir(d);
     }
+
+    char mods[UTIL_PATH], lib[UTIL_PATH], target[UTIL_PATH];
+    util_join(mods, sizeof(mods), dir, "modules");
+    util_join(lib, sizeof(lib), root[0] ? root : "/", "lib/modules");
+    util_join(target, sizeof(target), lib, k->version);
+    return install_modules(mods, target, dry);
+}
+
+static int cpio_entry(struct buf *b, uint32_t *ino, const char *name, uint32_t mode, const void *data, size_t size)
+{
+    size_t namesize = strlen(name) + 1;
+    if (buf_addf(b, "070701%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X", (*ino)++, mode, 0u, 0u,
+                 (mode & 040000u) ? 2u : 1u, 0u, (uint32_t)size, 0u, 0u, 0u, 0u, (uint32_t)namesize, 0u))
+        return 1;
+    if (buf_add(b, name, namesize) || buf_pad(b))
+        return 1;
+    if (size && buf_add(b, data, size))
+        return 1;
+    return buf_pad(b);
+}
+
+static int load_manifest(const char *path, struct buf *names)
+{
+    size_t len;
+    char *text = read_all(path, &len);
+    if (!text)
+        return 1;
+    int rc = 0;
+    char *save = text;
+    while (*save && !rc) {
+        char *nl = strchr(save, '\n');
+        if (nl)
+            *nl = '\0';
+        char *line = save;
+        save = nl ? nl + 1 : save + strlen(save);
+        char *hash = strchr(line, '#');
+        if (hash)
+            *hash = '\0';
+        trim(line);
+        if (!line[0])
+            continue;
+        if (strchr(line, '/') || strchr(line, ' ') || strchr(line, '\t')) {
+            rc = util_err("%s: bad module name \"%s\"", path, line);
+            break;
+        }
+        rc = buf_addf(names, "%s\n", line);
+    }
+    free(text);
+    return rc;
+}
+
+static int generate_initramfs(const char *root, const char *boot, const char *version, const char *manifest, bool dry)
+{
+    char libdir[UTIL_PATH], moddir[UTIL_PATH], out[UTIL_PATH], conf[UTIL_PATH];
+    const char *r = root[0] ? root : "/";
+    if (manifest)
+        snprintf(conf, sizeof(conf), "%s", manifest);
+    else
+        util_join(conf, sizeof(conf), r, "etc/kernel/manifest.conf");
+    util_join(libdir, sizeof(libdir), r, "lib/modules");
+    util_join(moddir, sizeof(moddir), libdir, version);
+    char bootdir[UTIL_PATH];
+    util_join(bootdir, sizeof(bootdir), boot, "boot");
+    util_join(out, sizeof(out), bootdir, "initramfs.cpio");
+    if (!util_is_dir(bootdir))
+        return util_err("%s: no boot directory (is the boot partition mounted?)", bootdir);
+    struct buf names = {0};
+    if (load_manifest(conf, &names))
+        return 1;
+    if (!names.p || !names.n) {
+        free(names.p);
+        return util_err("%s: no boot modules are listed", conf);
+    }
+    struct buf cpio = {0};
+    uint32_t ino = 1;
+    char name[UTIL_PATH];
+    int rc = 0;
+    snprintf(name, sizeof(name), "lib/modules/%s", version);
+    rc = cpio_entry(&cpio, &ino, "etc", 040755, NULL, 0) || cpio_entry(&cpio, &ino, "lib", 040755, NULL, 0) ||
+         cpio_entry(&cpio, &ino, "lib/modules", 040755, NULL, 0) || cpio_entry(&cpio, &ino, name, 040755, NULL, 0) ||
+         cpio_entry(&cpio, &ino, "etc/initramfs.modules", 0100644, names.p, names.n);
+    int count = 0;
+    char *save = names.p;
+    while (!rc && *save) {
+        char *nl = strchr(save, '\n');
+        *nl = '\0';
+        char file[UTIL_PATH], entry[UTIL_PATH];
+        snprintf(entry, sizeof(entry), "%s.so", save);
+        util_join(file, sizeof(file), moddir, entry);
+        size_t size;
+        char *data = util_exists(file) ? read_all(file, &size) : NULL;
+        if (!data) {
+            rc = util_err("boot module \"%s\" listed in %s is missing: %s", save, conf, file);
+            break;
+        }
+        snprintf(entry, sizeof(entry), "lib/modules/%s/%s.so", version, save);
+        rc = cpio_entry(&cpio, &ino, entry, 0100644, data, size);
+        free(data);
+        count++;
+        save = nl + 1;
+    }
+    if (!rc)
+        rc = cpio_entry(&cpio, &ino, "TRAILER!!!", 0, NULL, 0);
+    free(names.p);
+    if (rc) {
+        free(cpio.p);
+        return 1;
+    }
+    if (dry) {
+        printf("would generate %s (%d modules, %lu bytes)\n", out, count, (unsigned long)cpio.n);
+        free(cpio.p);
+        return 0;
+    }
+    FILE *f = fopen(out, "wb");
+    if (!f) {
+        free(cpio.p);
+        return util_perr(out);
+    }
+    size_t w = fwrite(cpio.p, 1, cpio.n, f);
+    bool ok = fclose(f) == 0 && w == cpio.n;
+    free(cpio.p);
+    if (!ok)
+        return util_err("%s: write failed", out);
+    printf("generated %s (%d modules for kernel %s)\n", out, count, version);
     return 0;
+}
+
+static bool installed_version(const char *root, const char *boot, const char *wanted, char *out, size_t cap)
+{
+    const char *r = root[0] ? root : "/";
+    char lib[UTIL_PATH], probe[UTIL_PATH], bootdir[UTIL_PATH], rel[UTIL_PATH], base[UTIL_PATH], newest[64];
+    util_join(lib, sizeof(lib), r, "lib/modules");
+    if (wanted) {
+        snprintf(out, cap, "%s", wanted);
+        return true;
+    }
+    util_join(bootdir, sizeof(bootdir), boot, "boot");
+    util_join(rel, sizeof(rel), bootdir, "kernel.ver");
+    read_line(rel, out, cap);
+    if (out[0]) {
+        util_join(probe, sizeof(probe), lib, out);
+        if (util_is_dir(probe))
+            return true;
+    }
+    util_join(base, sizeof(base), r, KERNEL_DIR);
+    if (newest_entry(base, "kernel.elf", newest, sizeof(newest))) {
+        char kc[UTIL_PATH], dir[UTIL_PATH];
+        struct kconf k;
+        util_join(dir, sizeof(dir), base, newest);
+        util_join(kc, sizeof(kc), dir, "kconfig");
+        kconf_read(kc, &k);
+        snprintf(out, cap, "%s", k.version[0] ? k.version : newest);
+        util_join(probe, sizeof(probe), lib, out);
+        if (util_is_dir(probe))
+            return true;
+    }
+    return newest_entry(lib, NULL, out, cap);
 }
 
 static int write_limine(const char *boot, const struct kconf *k, const char *previous, bool dry)
 {
-    char fb[UTIL_PATH], bootdir[UTIL_PATH];
+    char fb[UTIL_PATH], fbinit[UTIL_PATH], bootdir[UTIL_PATH];
     util_join(bootdir, sizeof(bootdir), boot, "boot");
     util_join(fb, sizeof(fb), bootdir, "kernel-fallback.elf");
+    util_join(fbinit, sizeof(fbinit), bootdir, FALLBACK_INITRD);
     bool has_fallback = util_exists(fb);
-    static char text[TEXT_MAX];
-    size_t n = 0;
-    n += (size_t)snprintf(text + n, sizeof(text) - n, "timeout: %d\nverbose: yes\n\n", k->timeout);
-    n += (size_t)snprintf(text + n, sizeof(text) - n,
-                          "/%s %s\n    protocol: limine\n    resolution: %s\n    kernel_path: boot():/boot/kernel.elf\n",
-                          k->name, k->version, k->resolution);
+    const char *fb_initrd = util_exists(fbinit) ? FALLBACK_INITRD : "initramfs.cpio";
+    struct buf t = {0};
+    int rc = buf_addf(&t, "timeout: %d\nverbose: yes\n\n", k->timeout);
+    rc = rc || buf_addf(&t,
+                        "/%s %s\n    protocol: limine\n    resolution: %s\n    kernel_path: boot():/boot/kernel.elf\n",
+                        k->name, k->version, k->resolution);
     if (has_fallback)
-        n += (size_t)snprintf(text + n, sizeof(text) - n, "    module_path: boot():/boot/kernel-fallback.elf\n");
-    n += (size_t)snprintf(text + n, sizeof(text) - n,
-                          "    module_path: boot():/EFI/BOOT/BOOTX64.EFI\n    module_path: boot():/boot/initramfs.cpio\n");
+        rc = rc || buf_addf(&t, "    module_path: boot():/boot/kernel-fallback.elf\n");
+    rc = rc || buf_addf(&t, "    module_path: boot():/EFI/BOOT/BOOTX64.EFI\n    module_path: boot():/boot/initramfs.cpio\n");
     if (k->cmdline[0])
-        n += (size_t)snprintf(text + n, sizeof(text) - n, "    cmdline: %s\n", k->cmdline);
+        rc = rc || buf_addf(&t, "    cmdline: %s\n", k->cmdline);
     if (has_fallback) {
-        n += (size_t)snprintf(text + n, sizeof(text) - n,
-                              "\n/%s%s%s (previous kernel)\n    protocol: limine\n    resolution: %s\n"
-                              "    kernel_path: boot():/boot/kernel-fallback.elf\n"
-                              "    module_path: boot():/EFI/BOOT/BOOTX64.EFI\n    module_path: boot():/boot/initramfs.cpio\n",
-                              k->name, previous[0] ? " " : "", previous, k->fallback_resolution);
+        rc = rc || buf_addf(&t,
+                            "\n/%s%s%s (previous kernel)\n    protocol: limine\n    resolution: %s\n"
+                            "    kernel_path: boot():/boot/kernel-fallback.elf\n"
+                            "    module_path: boot():/EFI/BOOT/BOOTX64.EFI\n    module_path: boot():/boot/%s\n",
+                            k->name, previous[0] ? " " : "", previous, k->fallback_resolution, fb_initrd);
         if (k->cmdline[0])
-            n += (size_t)snprintf(text + n, sizeof(text) - n, "    cmdline: %s\n", k->cmdline);
+            rc = rc || buf_addf(&t, "    cmdline: %s\n", k->cmdline);
     }
-    if (n >= sizeof(text))
-        return util_err("limine.conf is too large");
+    if (rc) {
+        free(t.p);
+        return 1;
+    }
     int done = 0;
     for (size_t i = 0; i < CONF_COUNT; i++) {
         char path[UTIL_PATH];
@@ -621,46 +915,63 @@ static int write_limine(const char *boot, const struct kconf *k, const char *pre
         if (i > 0 && !util_exists(path))
             continue;
         if (dry) {
-            printf("--- %s\n%s", path, text);
+            printf("--- %s\n%s", path, t.p);
             done++;
             continue;
         }
         FILE *f = fopen(path, "w");
-        if (!f)
+        if (!f) {
+            free(t.p);
             return util_perr(path);
-        size_t w = fwrite(text, 1, n, f);
-        if (fclose(f) != 0 || w != n)
+        }
+        size_t w = fwrite(t.p, 1, t.n, f);
+        if (fclose(f) != 0 || w != t.n) {
+            free(t.p);
             return util_err("%s: write failed", path);
+        }
         printf("generated %s\n", path);
         done++;
     }
+    free(t.p);
     return done ? 0 : util_err("cannot write limine.conf under %s", boot);
 }
+
+static const char *usage_text = "[-P | -g] [-k VERSION] [-c MANIFEST] [-r ROOT] [-b BOOTDIR] [-u] [-n]";
 
 int main(int argc, char **argv)
 {
     util_init(argc, argv);
     const char *root_arg = NULL;
     const char *boot = NULL;
-    bool assign = false, dry = false, preset = false;
+    const char *manifest = NULL;
+    const char *wanted = NULL;
+    bool assign = false, dry = false, preset = false, generate = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--help")) {
-            util_usage("[-P] [-r ROOT] [-b BOOTDIR] [-u] [-n]");
+            util_usage(usage_text);
             return 0;
         } else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
             root_arg = argv[++i];
         } else if (!strcmp(argv[i], "-b") && i + 1 < argc) {
             boot = argv[++i];
+        } else if (!strcmp(argv[i], "-c") && i + 1 < argc) {
+            manifest = argv[++i];
+        } else if (!strcmp(argv[i], "-k") && i + 1 < argc) {
+            wanted = argv[++i];
         } else if (!strcmp(argv[i], "-u")) {
             assign = true;
         } else if (!strcmp(argv[i], "-n")) {
             dry = true;
         } else if (!strcmp(argv[i], "-P")) {
             preset = true;
+        } else if (!strcmp(argv[i], "-g")) {
+            generate = true;
         } else {
-            return util_err("usage: mkinitcpio [-P] [-r ROOT] [-b BOOTDIR] [-u] [-n]");
+            return util_err("usage: mkinitcpio %s", usage_text);
         }
     }
+    if (preset && generate)
+        return util_err("-P and -g cannot be combined (-P already generates the initramfs)");
     const char *pkg_root = getenv("PKG_ROOT");
     if (!pkg_root || !strcmp(pkg_root, "/"))
         pkg_root = "";
@@ -674,12 +985,22 @@ int main(int argc, char **argv)
         char previous[64] = "";
         if (install_kernel(pkg_root, boot, dry, &k, previous, sizeof(previous)))
             return 1;
+        if (generate_initramfs(pkg_root, boot, k.version, manifest, dry))
+            return 1;
         if (write_limine(boot, &k, previous, dry))
             return 1;
         if (pkg_root[0] && !root_arg) {
             util_err("installing into %s: run mkinitcpio -r ROOT there to set root=UUID", pkg_root);
             return 1;
         }
+    } else if (generate) {
+        char version[64];
+        if (!installed_version(pkg_root, boot, wanted, version, sizeof(version)))
+            return util_err("cannot tell the kernel version; name it with -k");
+        if (generate_initramfs(pkg_root, boot, version, manifest, dry))
+            return 1;
+        if (!root_arg && !assign)
+            return 0;
     }
     struct root r;
     if (resolve_root(root_arg, &r))
