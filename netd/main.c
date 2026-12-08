@@ -1,7 +1,14 @@
 #include "libc/include/purec.h"
+#include "libc/include/purec/netd_proto.h"
 #include <errno.h>
+#include <poll.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <syslog.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -176,6 +183,272 @@ static void scan(void)
     }
 }
 
+
+struct client {
+    int fd;
+    unsigned char *buf;
+    size_t have;
+    size_t cap;
+};
+
+static struct client *clients;
+static size_t client_count;
+static int listen_fd = -1;
+
+static bool user_in_group(const char *group, uid_t uid, gid_t gid)
+{
+    FILE *f = fopen("/etc/group", "r");
+    if (!f)
+        return false;
+    struct passwd *pw = getpwuid(uid);
+    char *name = pw ? strdup(pw->pw_name) : 0;
+    gid_t pgid = pw ? pw->pw_gid : gid;
+    char *line = 0;
+    size_t cap = 0;
+    bool found = false;
+    while (!found && getline(&line, &cap, f) > 0) {
+        char *p = line;
+        char *nl = strchr(p, '\n');
+        if (nl)
+            *nl = '\0';
+        char *f1 = strchr(p, ':');
+        if (!f1)
+            continue;
+        *f1++ = '\0';
+        if (strcmp(p, group) != 0)
+            continue;
+        char *f2 = strchr(f1, ':');
+        if (!f2)
+            continue;
+        f2++;
+        char *f3 = strchr(f2, ':');
+        if (!f3)
+            continue;
+        *f3++ = '\0';
+        long g = strtol(f2, 0, 10);
+        if ((gid_t)g == gid || (gid_t)g == pgid) {
+            found = true;
+            break;
+        }
+        char *m = f3;
+        while (name && *m) {
+            char *comma = strchr(m, ',');
+            if (comma)
+                *comma = '\0';
+            if (strcmp(m, name) == 0) {
+                found = true;
+                break;
+            }
+            if (!comma)
+                break;
+            m = comma + 1;
+        }
+    }
+    free(line);
+    free(name);
+    fclose(f);
+    return found;
+}
+
+static bool may_control(uid_t uid, gid_t gid)
+{
+    return uid == 0 || user_in_group("netdev", uid, gid) || user_in_group("wheel", uid, gid);
+}
+
+static int send_reply(int fd, int32_t result, const void *payload, uint32_t length)
+{
+    size_t total = sizeof(struct netd_header) + length;
+    unsigned char *out = malloc(total);
+    if (!out)
+        return -1;
+    struct netd_header h = {NETD_MAGIC, 0, result, length};
+    memcpy(out, &h, sizeof(h));
+    if (length)
+        memcpy(out + sizeof(h), payload, length);
+    size_t done = 0;
+    int rc = 0;
+    while (done < total) {
+        ssize_t n = write(fd, out + done, total - done);
+        if (n <= 0) {
+            rc = -1;
+            break;
+        }
+        done += (size_t)n;
+    }
+    free(out);
+    return rc;
+}
+
+static int serve(struct client *c, const struct netd_header *h, const unsigned char *payload)
+{
+    struct ucred cred;
+    socklen_t cl = sizeof(cred);
+    memset(&cred, 0, sizeof(cred));
+    if (getsockopt(c->fd, SOL_SOCKET, SO_PEERCRED, &cred, &cl) < 0)
+        return send_reply(c->fd, -KERR_PERM, 0, 0);
+    bool control = false;
+    if (h->op == NETD_OP_CONNECT || h->op == NETD_OP_DISCONNECT) {
+        control = may_control(cred.uid, cred.gid);
+        if (!control) {
+            syslog(LOG_WARNING, "wifi request %u denied for uid %u\n", h->op, cred.uid);
+            return send_reply(c->fd, -KERR_PERM, 0, 0);
+        }
+    }
+    switch (h->op) {
+    case NETD_OP_STATUS: {
+        struct wifi_status_info st;
+        memset(&st, 0, sizeof(st));
+        if (!pc_wifi_status(&st))
+            return send_reply(c->fd, -1, 0, 0);
+        return send_reply(c->fd, 0, &st, sizeof(st));
+    }
+    case NETD_OP_SCAN:
+        return send_reply(c->fd, pc_wifi_scan(), 0, 0);
+    case NETD_OP_LIST: {
+        uint32_t want = WIFI_SCAN_MAX;
+        if (h->length == sizeof(uint32_t)) {
+            memcpy(&want, payload, sizeof(want));
+            if (want > WIFI_SCAN_MAX)
+                want = WIFI_SCAN_MAX;
+        }
+        struct wifi_network_info *nets = calloc(want ? want : 1, sizeof(*nets));
+        if (!nets)
+            return send_reply(c->fd, -KERR_NOMEM, 0, 0);
+        int32_t n = want ? pc_wifi_list(nets, want) : 0;
+        int rc = send_reply(c->fd, n, nets, n > 0 ? (uint32_t)n * sizeof(*nets) : 0);
+        free(nets);
+        return rc;
+    }
+    case NETD_OP_CONNECT: {
+        if (h->length != sizeof(struct wifi_connect_request))
+            return send_reply(c->fd, -KERR_INVAL, 0, 0);
+        struct wifi_connect_request req;
+        memcpy(&req, payload, sizeof(req));
+        req.ssid[sizeof(req.ssid) - 1] = '\0';
+        req.password[sizeof(req.password) - 1] = '\0';
+        int32_t r = pc_wifi_connect(req.ssid, req.password);
+        memset(&req, 0, sizeof(req));
+        return send_reply(c->fd, r, 0, 0);
+    }
+    case NETD_OP_DISCONNECT:
+        return send_reply(c->fd, pc_wifi_disconnect(), 0, 0);
+    case NETD_OP_IFLIST: {
+        struct net_if_info *list = calloc(NET_IF_MAX_COUNT, sizeof(*list));
+        if (!list)
+            return send_reply(c->fd, -KERR_NOMEM, 0, 0);
+        int32_t n = pc_net_if_list(list, NET_IF_MAX_COUNT);
+        int rc = send_reply(c->fd, n, list, n > 0 ? (uint32_t)n * sizeof(*list) : 0);
+        free(list);
+        return rc;
+    }
+    }
+    return send_reply(c->fd, -KERR_INVAL, 0, 0);
+}
+
+static void drop_client(size_t i)
+{
+    close(clients[i].fd);
+    free(clients[i].buf);
+    clients[i] = clients[--client_count];
+}
+
+static int open_service(void)
+{
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", NETD_SOCKET_PATH);
+    unlink(NETD_SOCKET_PATH);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(fd, 8) < 0) {
+        close(fd);
+        return -1;
+    }
+    chmod(NETD_SOCKET_PATH, 0666);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    return fd;
+}
+
+static void accept_client(void)
+{
+    int fd = accept(listen_fd, NULL, NULL);
+    if (fd < 0)
+        return;
+    struct client *grown = realloc(clients, (client_count + 1) * sizeof(*clients));
+    if (!grown) {
+        close(fd);
+        return;
+    }
+    clients = grown;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    clients[client_count++] = (struct client){.fd = fd};
+}
+
+static void read_client(size_t i)
+{
+    struct client *c = &clients[i];
+    if (c->have == c->cap) {
+        size_t ncap = c->cap ? c->cap * 2 : 256;
+        unsigned char *nb = realloc(c->buf, ncap);
+        if (!nb) {
+            drop_client(i);
+            return;
+        }
+        c->buf = nb;
+        c->cap = ncap;
+    }
+    ssize_t n = read(c->fd, c->buf + c->have, c->cap - c->have);
+    if (n <= 0) {
+        drop_client(i);
+        return;
+    }
+    c->have += (size_t)n;
+    if (c->have < sizeof(struct netd_header))
+        return;
+    struct netd_header h;
+    memcpy(&h, c->buf, sizeof(h));
+    if (h.magic != NETD_MAGIC || h.length > NETD_MAX_PAYLOAD) {
+        drop_client(i);
+        return;
+    }
+    if (c->have < sizeof(h) + h.length)
+        return;
+    int rc = serve(c, &h, c->buf + sizeof(h));
+    memset(c->buf, 0, c->have);
+    drop_client(i);
+    (void)rc;
+}
+
+static void service_wait(int timeout_ms)
+{
+    if (listen_fd < 0) {
+        sleep((unsigned)(timeout_ms / 1000));
+        return;
+    }
+    struct pollfd *fds = malloc((client_count + 1) * sizeof(*fds));
+    if (!fds) {
+        sleep(1);
+        return;
+    }
+    fds[0] = (struct pollfd){.fd = listen_fd, .events = POLLIN};
+    for (size_t i = 0; i < client_count; i++)
+        fds[i + 1] = (struct pollfd){.fd = clients[i].fd, .events = POLLIN};
+    size_t before = client_count;
+    int ready = poll(fds, (nfds_t)(before + 1), timeout_ms);
+    if (ready > 0) {
+        for (size_t i = before; i > 0; i--) {
+            short ev = fds[i].revents;
+            if (ev & (POLLIN | POLLHUP | POLLERR))
+                read_client(i - 1);
+        }
+        if (fds[0].revents & POLLIN)
+            accept_client();
+    }
+    free(fds);
+}
+
 int main(void)
 {
     int null_fd = open("/dev/null", O_RDWR);
@@ -189,10 +462,13 @@ int main(void)
     signal(SIGTERM, on_term);
     signal(SIGINT, on_term);
     syslog(LOG_INFO, "started (pid %d)\n", (int)getpid());
+    listen_fd = open_service();
+    if (listen_fd < 0)
+        syslog(LOG_WARNING, "cannot listen on %s\n", NETD_SOCKET_PATH);
     while (!stop) {
         reap();
         scan();
-        sleep(2);
+        service_wait(2000);
     }
     for (int i = 0; i < MAX_CHILDREN; i++)
         if (children[i].pid)
@@ -200,6 +476,13 @@ int main(void)
     for (int i = 0; i < 50; i++) {
         reap();
         sleep(0);
+    }
+    for (size_t i = client_count; i > 0; i--)
+        drop_client(i - 1);
+    free(clients);
+    if (listen_fd >= 0) {
+        close(listen_fd);
+        unlink(NETD_SOCKET_PATH);
     }
     syslog(LOG_INFO, "stopped\n");
     return 0;
