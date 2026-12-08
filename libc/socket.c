@@ -1,5 +1,6 @@
 #include "include/purec/sysasm.h"
 #include "include/purec/abi/syscall.h"
+#include "include/purec/netd_proto.h"
 #include "include/hosted/arpa/inet.h"
 #include "include/hosted/errno.h"
 #include "include/hosted/netdb.h"
@@ -894,4 +895,67 @@ struct servent *getservbyname(const char *name, const char *protocol)
 struct servent *getservbyport(int port, const char *protocol)
 {
     return serv_lookup(0, ntohs((uint16_t)port), protocol);
+}
+
+static int netd_io(int fd, void *buffer, size_t length, bool writing)
+{
+    unsigned char *cursor = buffer;
+    while (length)
+    {
+        ssize_t n = writing ? write(fd, cursor, length) : read(fd, cursor, length);
+        if (n <= 0)
+            return -1;
+        cursor += n;
+        length -= (size_t)n;
+    }
+    return 0;
+}
+
+int32_t pc_netd_call(uint32_t op, const void *request, uint32_t request_length,
+                     void *reply, uint32_t reply_capacity, uint32_t *reply_length)
+{
+    if (reply_length)
+        *reply_length = 0;
+    if (request_length > NETD_MAX_PAYLOAD || (request_length && !request))
+        return NETD_TRANSPORT_ERROR;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return NETD_TRANSPORT_ERROR;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strcpy(addr.sun_path, NETD_SOCKET_PATH);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+    {
+        close(fd);
+        return NETD_TRANSPORT_ERROR;
+    }
+    struct netd_header header = {NETD_MAGIC, op, 0, request_length};
+    if (netd_io(fd, &header, sizeof(header), true) < 0 ||
+        (request_length && netd_io(fd, (void *)request, request_length, true) < 0) ||
+        netd_io(fd, &header, sizeof(header), false) < 0 ||
+        header.magic != NETD_MAGIC || header.length > NETD_MAX_PAYLOAD)
+    {
+        close(fd);
+        return NETD_TRANSPORT_ERROR;
+    }
+    unsigned char *payload = 0;
+    if (header.length)
+    {
+        payload = malloc(header.length);
+        if (!payload || netd_io(fd, payload, header.length, false) < 0)
+        {
+            free(payload);
+            close(fd);
+            return NETD_TRANSPORT_ERROR;
+        }
+    }
+    close(fd);
+    uint32_t copy = header.length < reply_capacity ? header.length : reply_capacity;
+    if (copy && reply)
+        memcpy(reply, payload, copy);
+    free(payload);
+    if (reply_length)
+        *reply_length = copy;
+    return header.result;
 }

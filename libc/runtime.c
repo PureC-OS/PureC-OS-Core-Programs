@@ -1,6 +1,7 @@
 #include "include/purec/sysasm.h"
 #include "include/purec.h"
 #include "include/purec/abi/syscall.h"
+#include "include/purec/netd_proto.h"
 #include "include/purec/gfx_text.h"
 
 int64_t pc_syscall(uint64_t number, uint64_t argument1,
@@ -812,20 +813,45 @@ int32_t pc_audio_pcm_push(const int16_t *s,uint32_t f){ return (int32_t)pc_sysca
 void pc_audio_pcm_eos(void){ (void)pc_syscall(SYS_AUDIO_PCM_PUSH,0,0,0); }
 int32_t pc_audio_pcm_start(void){ return (int32_t)pc_syscall(SYS_AUDIO_PCM_START,0,0,0); }
 void pc_audio_pcm_stop(void){ (void)pc_syscall(SYS_AUDIO_PCM_STOP,0,0,0); }
-int32_t pc_wifi_scan(void){ return (int32_t)pc_syscall(SYS_WIFI_SCAN,0,0,0); }
+static int32_t wifi_via_netd(uint32_t op, const void *req, uint32_t req_len,
+                             void *out, uint32_t out_cap, uint32_t *out_len, int32_t fallback){
+    int32_t r=pc_netd_call(op,req,req_len,out,out_cap,out_len);
+    return r==NETD_TRANSPORT_ERROR ? fallback : r;
+}
+int32_t pc_wifi_scan(void){
+    int32_t r=(int32_t)pc_syscall(SYS_WIFI_SCAN,0,0,0);
+    if(r!=-KERR_PERM) return r;
+    return wifi_via_netd(NETD_OP_SCAN,0,0,0,0,0,r);
+}
 int32_t pc_wifi_list(struct wifi_network_info *networks, uint32_t capacity){
-    return (int32_t)pc_syscall(SYS_WIFI_LIST,(uint64_t)(uintptr_t)networks,capacity,0);
+    int32_t r=(int32_t)pc_syscall(SYS_WIFI_LIST,(uint64_t)(uintptr_t)networks,capacity,0);
+    if(r>=0 || !networks || !capacity) return r;
+    uint32_t got=0;
+    int32_t n=pc_netd_call(NETD_OP_LIST,&capacity,sizeof(capacity),networks,capacity*(uint32_t)sizeof(*networks),&got);
+    return n==NETD_TRANSPORT_ERROR ? r : n;
 }
 int32_t pc_wifi_connect(const char *ssid, const char *password){
     if(!ssid) return -1;
     struct wifi_connect_request req={0};
     pc_copy(req.ssid, ssid, sizeof(req.ssid));
     if(password) pc_copy(req.password, password, sizeof(req.password));
-    return (int32_t)pc_syscall(SYS_WIFI_CONNECT,(uint64_t)(uintptr_t)&req,0,0);
+    int32_t r=(int32_t)pc_syscall(SYS_WIFI_CONNECT,(uint64_t)(uintptr_t)&req,0,0);
+    if(r!=-KERR_PERM) return r;
+    uint32_t got=0;
+    int32_t n=pc_netd_call(NETD_OP_CONNECT,&req,sizeof(req),0,0,&got);
+    return n==NETD_TRANSPORT_ERROR ? r : n;
 }
-int32_t pc_wifi_disconnect(void){ return (int32_t)pc_syscall(SYS_WIFI_DISCONNECT,0,0,0); }
+int32_t pc_wifi_disconnect(void){
+    int32_t r=(int32_t)pc_syscall(SYS_WIFI_DISCONNECT,0,0,0);
+    if(r!=-KERR_PERM) return r;
+    return wifi_via_netd(NETD_OP_DISCONNECT,0,0,0,0,0,r);
+}
 bool pc_wifi_status(struct wifi_status_info *status){
-    return status && pc_syscall(SYS_WIFI_STATUS,(uint64_t)(uintptr_t)status,0,0)>=0;
+    if(!status) return false;
+    if(pc_syscall(SYS_WIFI_STATUS,(uint64_t)(uintptr_t)status,0,0)>=0) return true;
+    uint32_t got=0;
+    int32_t n=pc_netd_call(NETD_OP_STATUS,0,0,status,sizeof(*status),&got);
+    return n>=0 && got==sizeof(*status);
 }
 int32_t pc_net_if_list(struct net_if_info *infos, uint32_t capacity){
     if(capacity>NET_IF_MAX_COUNT) return -1;
