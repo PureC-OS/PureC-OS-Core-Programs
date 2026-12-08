@@ -87,12 +87,11 @@ static bool device(struct wifi_status_info *st, const char *wanted)
     return true;
 }
 
-static bool need_root(void)
+static int rejected(int32_t rc, const char *what)
 {
-    if (getuid() == 0)
-        return true;
-    util_err("permission denied (run as root or with sudo)");
-    return false;
+    if (rc == -KERR_PERM)
+        return util_err("permission denied: join group netdev or wheel, or use sudo");
+    return util_err("%s", what);
 }
 
 static int cmd_device_list(void)
@@ -140,8 +139,6 @@ static int print_networks(void)
 
 static int cmd_scan(bool show)
 {
-    if (!need_root())
-        return 1;
     struct wifi_status_info st;
     if (!device(&st, 0))
         return 1;
@@ -151,8 +148,9 @@ static int cmd_scan(bool show)
         return 1;
     }
     uint32_t before = st.scan_count;
-    if (pc_wifi_scan() < 0)
-        return util_err("scan request rejected (a scan may already be running)");
+    int32_t src = pc_wifi_scan();
+    if (src < 0)
+        return rejected(src, "scan request rejected (a scan may already be running)");
     printf("Scanning");
     fflush(stdout);
     for (unsigned waited = 0; waited < SCAN_TIMEOUT_MS; waited += 250) {
@@ -195,8 +193,6 @@ static bool read_secret(const char *prompt, char *out, size_t cap)
 
 static int cmd_connect(const char *ssid, const char *passphrase)
 {
-    if (!need_root())
-        return 1;
     struct wifi_status_info st;
     if (!device(&st, 0))
         return 1;
@@ -223,7 +219,7 @@ static int cmd_connect(const char *ssid, const char *passphrase)
     int32_t rc = pc_wifi_connect(ssid, pass[0] ? pass : 0);
     memset(pass, 0, sizeof(pass));
     if (rc < 0)
-        return util_err("connect request rejected");
+        return rejected(rc, "connect request rejected");
     printf("Connecting to '%s'", ssid);
     fflush(stdout);
     unsigned waited = 0;
@@ -271,8 +267,6 @@ static int cmd_connect(const char *ssid, const char *passphrase)
 
 static int cmd_disconnect(void)
 {
-    if (!need_root())
-        return 1;
     struct wifi_status_info st;
     if (!device(&st, 0))
         return 1;
@@ -280,8 +274,9 @@ static int cmd_disconnect(void)
         printf("Not connected.\n");
         return 0;
     }
-    if (pc_wifi_disconnect() < 0)
-        return util_err("disconnect request rejected");
+    int32_t drc = pc_wifi_disconnect();
+    if (drc < 0)
+        return rejected(drc, "disconnect request rejected");
     for (int i = 0; i < 20; i++) {
         sleep_ms(250);
         if (status(&st) && st.state == WIFI_STATE_DISCONNECTED)

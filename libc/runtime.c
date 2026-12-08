@@ -820,7 +820,7 @@ static int32_t wifi_via_netd(uint32_t op, const void *req, uint32_t req_len,
 }
 int32_t pc_wifi_scan(void){
     int32_t r=(int32_t)pc_syscall(SYS_WIFI_SCAN,0,0,0);
-    if(r!=-KERR_PERM) return r;
+    if(r!=-KERR_PERM || pc_syscall(SYS_GETUID,0,0,0)==0) return r;
     return wifi_via_netd(NETD_OP_SCAN,0,0,0,0,0,r);
 }
 int32_t pc_wifi_list(struct wifi_network_info *networks, uint32_t capacity){
@@ -832,14 +832,14 @@ int32_t pc_wifi_connect(const char *ssid, const char *password){
     pc_copy(req.ssid, ssid, sizeof(req.ssid));
     if(password) pc_copy(req.password, password, sizeof(req.password));
     int32_t r=(int32_t)pc_syscall(SYS_WIFI_CONNECT,(uint64_t)(uintptr_t)&req,0,0);
-    if(r!=-KERR_PERM) return r;
+    if(r!=-KERR_PERM || pc_syscall(SYS_GETUID,0,0,0)==0) return r;
     uint32_t got=0;
     int32_t n=pc_netd_call(NETD_OP_CONNECT,&req,sizeof(req),0,0,&got);
     return n==NETD_TRANSPORT_ERROR ? r : n;
 }
 int32_t pc_wifi_disconnect(void){
     int32_t r=(int32_t)pc_syscall(SYS_WIFI_DISCONNECT,0,0,0);
-    if(r!=-KERR_PERM) return r;
+    if(r!=-KERR_PERM || pc_syscall(SYS_GETUID,0,0,0)==0) return r;
     return wifi_via_netd(NETD_OP_DISCONNECT,0,0,0,0,0,r);
 }
 bool pc_wifi_status(struct wifi_status_info *status){

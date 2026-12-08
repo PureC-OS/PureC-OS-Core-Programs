@@ -461,6 +461,7 @@ int main(void)
     }
     signal(SIGTERM, on_term);
     signal(SIGINT, on_term);
+    signal(SIGPIPE, SIG_IGN);
     syslog(LOG_INFO, "started (pid %d)\n", (int)getpid());
     listen_fd = open_service();
     if (listen_fd < 0)
