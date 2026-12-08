@@ -921,7 +921,7 @@ int32_t pc_netd_call(uint32_t op, const void *request, uint32_t request_length,
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0)
         return NETD_TRANSPORT_ERROR;
-    struct sockaddr_un addr;
+    struct { sa_family_t sun_family; char sun_path[108]; } addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     strcpy(addr.sun_path, NETD_SOCKET_PATH);
