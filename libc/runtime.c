@@ -824,11 +824,7 @@ int32_t pc_wifi_scan(void){
     return wifi_via_netd(NETD_OP_SCAN,0,0,0,0,0,r);
 }
 int32_t pc_wifi_list(struct wifi_network_info *networks, uint32_t capacity){
-    int32_t r=(int32_t)pc_syscall(SYS_WIFI_LIST,(uint64_t)(uintptr_t)networks,capacity,0);
-    if(r>=0 || !networks || !capacity) return r;
-    uint32_t got=0;
-    int32_t n=pc_netd_call(NETD_OP_LIST,&capacity,sizeof(capacity),networks,capacity*(uint32_t)sizeof(*networks),&got);
-    return n==NETD_TRANSPORT_ERROR ? r : n;
+    return (int32_t)pc_syscall(SYS_WIFI_LIST,(uint64_t)(uintptr_t)networks,capacity,0);
 }
 int32_t pc_wifi_connect(const char *ssid, const char *password){
     if(!ssid) return -1;
@@ -848,10 +844,7 @@ int32_t pc_wifi_disconnect(void){
 }
 bool pc_wifi_status(struct wifi_status_info *status){
     if(!status) return false;
-    if(pc_syscall(SYS_WIFI_STATUS,(uint64_t)(uintptr_t)status,0,0)>=0) return true;
-    uint32_t got=0;
-    int32_t n=pc_netd_call(NETD_OP_STATUS,0,0,status,sizeof(*status),&got);
-    return n>=0 && got==sizeof(*status);
+    return pc_syscall(SYS_WIFI_STATUS,(uint64_t)(uintptr_t)status,0,0)>=0;
 }
 int32_t pc_net_if_list(struct net_if_info *infos, uint32_t capacity){
     if(capacity>NET_IF_MAX_COUNT) return -1;

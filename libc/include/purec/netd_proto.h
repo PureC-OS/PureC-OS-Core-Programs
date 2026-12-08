@@ -6,6 +6,7 @@
 #define NETD_SOCKET_PATH "/run/netd.sock"
 #define NETD_MAGIC 0x4e455444u
 #define NETD_MAX_PAYLOAD 4096u
+#define NETD_REPLY_TIMEOUT_MS 40000
 
 #define NETD_TRANSPORT_ERROR ((int32_t)0x80000000)
 #define NETD_OP_STATUS 1u

@@ -5,6 +5,7 @@
 #include "include/hosted/errno.h"
 #include "include/hosted/netdb.h"
 #include "include/hosted/netinet/in.h"
+#include "include/hosted/poll.h"
 #include <stdint.h>
 #include "include/hosted/stdio.h"
 #include "include/hosted/stdlib.h"
@@ -902,6 +903,12 @@ static int netd_io(int fd, void *buffer, size_t length, bool writing)
     unsigned char *cursor = buffer;
     while (length)
     {
+        if (!writing)
+        {
+            struct pollfd pfd = {fd, POLLIN, 0};
+            if (poll(&pfd, 1, NETD_REPLY_TIMEOUT_MS) <= 0)
+                return -1;
+        }
         ssize_t n = writing ? write(fd, cursor, length) : read(fd, cursor, length);
         if (n <= 0)
             return -1;
