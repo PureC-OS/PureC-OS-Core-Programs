@@ -117,6 +117,18 @@ int fchmod(int fd, unsigned int mode)
     return 0;
 }
 
+int fchown(int fd, uid_t owner, gid_t group)
+{
+    (void)owner;
+    (void)group;
+    if (fd < 0)
+    {
+        errno = EBADF;
+        return -1;
+    }
+    return 0;
+}
+
 static int utimes_apply(const char *path, uint32_t atime, uint32_t mtime)
 {
     if (!path)

@@ -101,6 +101,7 @@ long fpathconf(int fd, int name);
 #define _PC_PATH_MAX 4
 #define _PC_PIPE_BUF 5
 int chown(const char *path, uid_t owner, gid_t group);
+int fchown(int fd, uid_t owner, gid_t group);
 char *ttyname(int fd);
 #define _SC_ARG_MAX 0
 #define _SC_CHILD_MAX 1
