@@ -117,6 +117,22 @@ int fchmod(int fd, unsigned int mode)
     return 0;
 }
 
+int getrusage(int who, struct rusage *usage)
+{
+    if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN && who != RUSAGE_THREAD)
+    {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!usage)
+    {
+        errno = EFAULT;
+        return -1;
+    }
+    memset(usage, 0, sizeof(*usage));
+    return 0;
+}
+
 int fchown(int fd, uid_t owner, gid_t group)
 {
     (void)owner;
