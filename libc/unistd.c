@@ -196,6 +196,27 @@ int fcntl(int fd, int command, ...)
         return syscall_result(pc_syscall(SYS_FD_CTL, (uint64_t)fd, FD_CTL_GETFL, 0));
     case F_SETFL:
         return syscall_result(pc_syscall(SYS_FD_CTL, (uint64_t)fd, FD_CTL_SETFL, (uint64_t)argument));
+    case F_GETLK:
+    {
+        struct flock *lock = (struct flock *)(uintptr_t)argument;
+        if (!lock)
+        {
+            errno = EFAULT;
+            return -1;
+        }
+        if (syscall_result(pc_syscall(SYS_FD_CTL, (uint64_t)fd, FD_CTL_GETFL, 0)) < 0)
+            return -1;
+        lock->l_type = F_UNLCK;
+        return 0;
+    }
+    case F_SETLK:
+    case F_SETLKW:
+        if (!argument)
+        {
+            errno = EFAULT;
+            return -1;
+        }
+        return syscall_result(pc_syscall(SYS_FD_CTL, (uint64_t)fd, FD_CTL_GETFL, 0)) < 0 ? -1 : 0;
     default:
         errno = EINVAL;
         return -1;

@@ -42,6 +42,15 @@ int clock_gettime(int clock_id, struct timespec *out) {
     return 0;
 }
 
+int clock_getres(int clock_id, struct timespec *out) {
+    if (clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC) { errno = EINVAL; return -1; }
+    if (out) {
+        out->tv_sec = 0;
+        out->tv_nsec = 1000000L;
+    }
+    return 0;
+}
+
 int timespec_get(struct timespec *out, int base) {
     if (base != TIME_UTC || !out) return 0;
     if (clock_gettime(CLOCK_REALTIME, out) != 0) return 0;

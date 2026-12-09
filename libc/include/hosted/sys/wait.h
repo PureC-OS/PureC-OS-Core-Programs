@@ -9,6 +9,7 @@
 #define WTERMSIG(status) ((status) & 0x7F)
 
 #define WIFSTOPPED(status) 0
+#define WSTOPSIG(status) (((status) >> 8) & 0xFF)
 #define WIFCONTINUED(status) 0
 
 #ifdef __cplusplus

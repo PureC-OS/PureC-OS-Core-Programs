@@ -4,6 +4,15 @@
 #include "include/purec.h"
 
 static char log_ident[32];
+static int log_mask = 0xff;
+
+int setlogmask(int mask)
+{
+    int previous = log_mask;
+    if (mask)
+        log_mask = mask;
+    return previous;
+}
 
 void openlog(const char *ident, int option, int facility)
 {
@@ -14,6 +23,8 @@ void openlog(const char *ident, int option, int facility)
 
 void syslog(int priority, const char *format, ...)
 {
+    if (!(LOG_MASK(LOG_PRI(priority)) & log_mask))
+        return;
     char text[240];
     int at = 0;
     if (log_ident[0])
