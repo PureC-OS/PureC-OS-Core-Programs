@@ -24,7 +24,13 @@ LD_INTERP := $(LIB_DIR)/ld-purec.so.1
 LD_INTERP_OBJECTS := $(LD_OBJ_DIR)/ld_interp.o $(LD_OBJ_DIR)/ld_interp_entry.o $(LD_OBJ_DIR)/ld_tls.o
 
 .PHONY: all
-all: $(TARGET) $(SO_TARGET) $(CRT0) $(CRT0_PIC) $(LD_STUB) $(LD_INTERP)
+COMPAT_LIBS := $(addprefix $(LIB_DIR)/lib,$(addsuffix .a,m pthread dl rt util))
+all: $(TARGET) $(SO_TARGET) $(CRT0) $(CRT0_PIC) $(LD_STUB) $(LD_INTERP) $(COMPAT_LIBS)
+
+$(COMPAT_LIBS):
+	@mkdir -p $(LIB_DIR)
+	rm -f $@
+	$(AR) rcs $@
 
 -include $(OBJECTS:.o=.d)
 -include $(SO_OBJECTS:.o=.d)
