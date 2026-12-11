@@ -26,7 +26,6 @@
 #define STOP_TIMEOUT_MS 5000
 #define BURST_WINDOW_MS 10000
 #define BURST_LIMIT 5
-#define BURST_PAUSE_MS 10000
 #define LOG_LIMIT (256 * 1024)
 #define RUN_DIR "/run/init"
 #define REQ_DIR "/run/init/req"
@@ -92,6 +91,7 @@ struct unit {
 static struct unit units[MAX_UNITS];
 static int unit_count;
 static char default_target[NAME_LEN] = "multi-user.target";
+static bool boot_done;
 static int shutdown_mode;
 static long long shutdown_deadline;
 static bool status_dirty = true;
@@ -631,10 +631,14 @@ static void become_active(struct unit *u)
     set_state(u, S_ACTIVE);
     if (u->kind == K_SERVICE && u->type == T_IDLE)
         syslog(LOG_INFO, "Started %s", u->description[0] ? u->description : u->name);
+    else if (u->kind == K_SERVICE && boot_done)
+        syslog(LOG_INFO, "Started %s", u->description[0] ? u->description : u->name);
     else if (u->kind == K_SERVICE)
         console("[  OK  ] Started %s", u->description[0] ? u->description : u->name);
-    else if (!strcmp(u->name, default_target))
+    else if (!strcmp(u->name, default_target) && !boot_done) {
         console("[  OK  ] Reached target %s", u->description[0] ? u->description : u->name);
+        boot_done = true;
+    }
 }
 
 static void run_phase(struct unit *u)
@@ -805,14 +809,13 @@ static void handle_exit(pid_t pid, int status)
             u->burst_count = 0;
         }
         u->burst_count++;
+        if (u->burst_count > BURST_LIMIT) {
+            u->wanted = false;
+            fail(u, "start-limit-hit");
+            return;
+        }
         u->restarts++;
         u->deadline_ms = t + u->restart_ms;
-        if (u->burst_count >= BURST_LIMIT) {
-            console("[ WARN ] %s restarts too often (%s), pausing %d s", u->name, why, BURST_PAUSE_MS / 1000);
-            u->deadline_ms = t + BURST_PAUSE_MS;
-            u->burst_count = 0;
-            u->burst_start_ms = t + BURST_PAUSE_MS;
-        }
         set_state(u, S_RESTARTING);
         return;
     }
