@@ -14,7 +14,7 @@ DESC = {
     "accounts": "PureC OS user identity commands and sudo",
     "system": "PureC OS system information and process utilities",
     "installer": "PureC OS system installer",
-    "libc": "PureC OS C library and dynamic loader (libpurec.so, ld-purec.so.1)",
+    "libc": "PureC OS C library, math library and dynamic loader (libpurec.so, libm.so.6, ld-purec.so.1)",
     "libpurecrypt": "PureC OS crypto library (SHA-1, SHA-512, AES, crypt)",
     "monitor": "Graphical system monitor",
     "strace": "Graphical system call tracer",
@@ -27,7 +27,7 @@ DESC = {
 CORE = ["libc", "libpurecrypt", "init", "sh", "coreutils", "net-tools", "disk-utils", "accounts", "system", "installer", "core-tests", "monitor", "strace"]
 DEPS = {"core-tests": ["libc"], "monitor": ["libc", "libgui>=2.2.4", "video-backend"], "strace": ["libc", "libgui>=2.2.4", "video-backend"], "base": ["libc", "init", "sh", "coreutils", "net-tools", "disk-utils", "accounts", "system", "pkg"]}
 LIBS = {
-    "libc": [("lib", "lib/libpurec.so*", True), ("lib", "lib/ld-purec.so.1", True)],
+    "libc": [("lib", "lib/libpurec.so*", True), ("lib", "lib/libm.so*", True), ("lib", "lib/ld-purec.so.1", True)],
     "libpurecrypt": [("usr/lib", "lib/libpurecrypt.so*", True)],
 }
 EXTRA = {
