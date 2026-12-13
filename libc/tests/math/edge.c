@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <fenv.h>
 #include <float.h>
 #include <limits.h>
@@ -152,11 +153,17 @@ static const char *flag_str(int f, char *buf)
     return buf;
 }
 
-static int flag_fails;
+static int flag_fails, errno_fails;
+
+static const char *errno_str(int e)
+{
+    return e == 0 ? "0" : e == EDOM ? "EDOM" : e == ERANGE ? "ERANGE" : "?";
+}
 
 static void check(const char *what, double got, double want, int got_fl, int want_fl)
 {
     char a[8], b[8];
+    int got_errno = errno;
     if (!same(got, want)) {
         TEST_FAIL("%-28s = %a, want %a", what, got, want);
         return;
@@ -165,6 +172,14 @@ static void check(const char *what, double got, double want, int got_fl, int wan
         flag_fails++;
         TEST_FAIL("%-28s flags %s, want %s", what, flag_str(got_fl, a), flag_str(want_fl, b));
         return;
+    }
+    if (want_fl != ANY) {
+        int want_errno = (want_fl & I) ? EDOM : (want_fl & (Z | O | U)) ? ERANGE : 0;
+        if (got_errno != want_errno) {
+            errno_fails++;
+            TEST_FAIL("%-28s errno %s, want %s", what, errno_str(got_errno), errno_str(want_errno));
+            return;
+        }
     }
     TEST_PASS();
 }
@@ -180,14 +195,16 @@ static void run_table(void)
             continue;
         }
         volatile double x = e->x, y = e->y, r;
-        feclearexcept(FE_ALL_EXCEPT);
-        if (f->nargs == 1) {
-            r = ((double (*)(double))f->impl[T_DOUBLE])(x);
+        if (f->nargs == 1)
             snprintf(what, sizeof what, "%s(%a)", e->fn, e->x);
-        } else {
-            r = ((double (*)(double, double))f->impl[T_DOUBLE])(x, y);
+        else
             snprintf(what, sizeof what, "%s(%a, %a)", e->fn, e->x, e->y);
-        }
+        feclearexcept(FE_ALL_EXCEPT);
+        errno = 0;
+        if (f->nargs == 1)
+            r = ((double (*)(double))f->impl[T_DOUBLE])(x);
+        else
+            r = ((double (*)(double, double))f->impl[T_DOUBLE])(x, y);
         check(what, r, e->want, fetestexcept(FE_ALL_EXCEPT), e->flags);
     }
 }
@@ -213,11 +230,11 @@ static void run_misc(void)
     if (e != 0) TEST_FAIL("frexp(-0) exp = %d, want 0", e); else TEST_PASS();
 
     NEED(pc_ldexp);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_ldexp(1, -1075);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_ldexp(1, -1075);
     check("ldexp(1, -1075)", r, 0.0, fetestexcept(FE_ALL_EXCEPT), U);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_ldexp(1, 1024);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_ldexp(1, 1024);
     check("ldexp(1, 1024)", r, INF, fetestexcept(FE_ALL_EXCEPT), O);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_ldexp(0x1.8p-1023, -52);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_ldexp(0x1.8p-1023, -52);
     check("ldexp(0x1.8p-1023, -52)", r, 0x1p-1074, fetestexcept(FE_ALL_EXCEPT), U);
     r = pc_ldexp(-0.0, 5);       check("ldexp(-0, 5)", r, -0.0, 0, ANY);
     r = pc_ldexp(0x1p-1074, 1074); check("ldexp(0x1p-1074, 1074)", r, 1, 0, ANY);
@@ -230,7 +247,7 @@ static void run_misc(void)
     if (pc_ilogb(INF) != INT_MAX) TEST_FAIL("ilogb(inf) = %d", pc_ilogb(INF)); else TEST_PASS();
     if (pc_ilogb(0x1p-1074) != -1074) TEST_FAIL("ilogb(0x1p-1074) = %d", pc_ilogb(0x1p-1074)); else TEST_PASS();
     NEED(pc_logb);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_logb(0.0);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_logb(0.0);
     check("logb(0)", r, -INF, fetestexcept(FE_ALL_EXCEPT), Z);
     r = pc_logb(-INF);           check("logb(-inf)", r, INF, 0, ANY);
     r = pc_logb(0x1p-1074);      check("logb(0x1p-1074)", r, -1074, 0, ANY);
@@ -256,19 +273,19 @@ static void run_misc(void)
     if (q >= 0 || (-q & 7) != 4) TEST_FAIL("remquo(-7, 2) quo = %d, want -(...100)", q); else TEST_PASS();
 
     NEED(pc_nextafter);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_nextafter(0.0, 1);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_nextafter(0.0, 1);
     check("nextafter(0, 1)", r, 0x1p-1074, fetestexcept(FE_ALL_EXCEPT), U);
     r = pc_nextafter(1, 2);      check("nextafter(1, 2)", r, 0x1.0000000000001p0, 0, ANY);
     r = pc_nextafter(1, 0);      check("nextafter(1, 0)", r, 0x1.fffffffffffffp-1, 0, ANY);
     r = pc_nextafter(-0.0, 0.0); check("nextafter(-0, +0)", r, 0.0, 0, ANY);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_nextafter(DBL_MAX, INF);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_nextafter(DBL_MAX, INF);
     check("nextafter(DBL_MAX, inf)", r, INF, fetestexcept(FE_ALL_EXCEPT), O);
 
     NEED(pc_fma);
     r = pc_fma(1 + 0x1p-52, 1 - 0x1p-52, -1); check("fma(1+e, 1-e, -1)", r, -0x1p-104, 0, ANY);
     r = pc_fma(0x1p-1074, 0.5, 0.0); check("fma(min, 0.5, 0)", r, 0.0, 0, ANY);
     r = pc_fma(0x1p-1074, 3, 0x1p-1074); check("fma subnormal", r, 0x1p-1072, 0, ANY);
-    feclearexcept(FE_ALL_EXCEPT); r = pc_fma(INF, 0.0, 1);
+    feclearexcept(FE_ALL_EXCEPT); errno = 0; r = pc_fma(INF, 0.0, 1);
     check("fma(inf, 0, 1)", r, QN, fetestexcept(FE_ALL_EXCEPT), I);
     r = pc_fma(DBL_MAX, 2, -DBL_MAX); check("fma(max, 2, -max)", r, DBL_MAX, 0, ANY);
 
@@ -297,7 +314,7 @@ int main(void)
     run_table();
     run_misc();
     run_missing();
-    if (flag_fails)
-        printf("\n(%d of the failures are FE_* flags only)\n", flag_fails);
+    if (flag_fails || errno_fails)
+        printf("\n(%d failures are FE_* flags only, %d errno only)\n", flag_fails, errno_fails);
     return test_summary("math edge");
 }

@@ -146,19 +146,6 @@ static double exp_core(long double t) {
     return ldexp((double)scaled, (int)n);
 }
 
-double exp(double x) {
-    if (is_nan(x)) return x;
-    if (x > LIBM_EXP_MAX) return make_inf(false);
-    if (x < LIBM_EXP_MIN) return 0.0;
-    return exp_core((long double)x * x87_log2e());
-}
-
-double exp2(double x) {
-    if (is_nan(x)) return x;
-    if (x >= 1024.0) return make_inf(false);
-    if (x < -1075.0) return 0.0;
-    return exp_core((long double)x);
-}
 
 double expm1(double x) {
     if (is_nan(x)) return x;
@@ -433,8 +420,6 @@ FLOAT_WRAP1(atan)
 FLOAT_WRAP1(sinh)
 FLOAT_WRAP1(cosh)
 FLOAT_WRAP1(tanh)
-FLOAT_WRAP1(exp)
-FLOAT_WRAP1(exp2)
 FLOAT_WRAP1(expm1)
 FLOAT_WRAP1(log)
 FLOAT_WRAP1(log2)

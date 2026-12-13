@@ -24,7 +24,7 @@ LD_INTERP := $(LIB_DIR)/ld-purec.so.1
 LD_INTERP_OBJECTS := $(LD_OBJ_DIR)/ld_interp.o $(LD_OBJ_DIR)/ld_interp_entry.o $(LD_OBJ_DIR)/ld_tls.o
 
 .PHONY: all
-LIBM_OBJECTS := $(addprefix $(OBJ_DIR)/libm/,math.o libm.o fenv.o complex.o)
+LIBM_OBJECTS := $(patsubst $(LIBC_DIR)/%.c,$(OBJ_DIR)/%.o,$(wildcard $(LIBC_DIR)/libm/*.c))
 LIBM_SO_OBJECTS := $(LIBM_OBJECTS:$(OBJ_DIR)/%.o=$(SO_OBJ_DIR)/%.o)
 LIBM_A := $(LIB_DIR)/libm.a
 LIBM_SONAME := libm.so.6
