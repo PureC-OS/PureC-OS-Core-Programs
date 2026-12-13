@@ -94,3 +94,7 @@ $(LD_OBJ_DIR)/%.o: $(LIBC_DIR)/ld/%.c
 $(LD_OBJ_DIR)/%.o: $(LIBC_DIR)/ld/%.S
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(LD_STUB_CFLAGS) -c $< -o $@
+
+.PHONY: test
+test:
+	$(MAKE) -C tests test

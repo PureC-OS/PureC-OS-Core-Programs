@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Random samples per function and type"
+        default: "200000"
+
+jobs:
+  math:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MPFR
+        run: sudo apt-get update && sudo apt-get install -y libmpfr-dev
+      - name: Build
+        run: make -C tests all
+      - name: Edge cases
+        run: make -C tests math-edge
+      - name: ULP vs MPFR
+        if: always()
+        env:
+          MATH_N: ${{ github.event.inputs.samples || '200000' }}
+        run: make -C tests math-ulp
