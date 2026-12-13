@@ -3,7 +3,7 @@ BUILD := build
 CC := gcc
 MPFR_LIBS := -lmpfr -lgmp
 
-LIBM_SRCS := $(LIBC)/math.c $(LIBC)/libm.c $(LIBC)/fenv.c $(LIBC)/complex.c
+LIBM_SRCS := $(wildcard $(LIBC)/libm/*.c)
 LIBM_CFLAGS := -O2 -std=gnu11 -ffreestanding -fno-builtin -fno-stack-protector -fPIC -I$(LIBC)
 TEST_CFLAGS := -O1 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fno-builtin -Iharness -Imath
 

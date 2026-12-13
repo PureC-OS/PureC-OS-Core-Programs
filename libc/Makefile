@@ -3,7 +3,7 @@ include $(ROOT_DIR)/mk/toolchain.mk
 
 OBJ_DIR := $(BIN_DIR)/obj/libc
 LIB_DIR := $(BIN_DIR)/lib
-OBJECTS := $(OBJ_DIR)/runtime.o $(OBJ_DIR)/stdlib.o $(OBJ_DIR)/string.o $(OBJ_DIR)/ctype.o $(OBJ_DIR)/stdio.o $(OBJ_DIR)/scanf.o $(OBJ_DIR)/unistd.o $(OBJ_DIR)/time.o $(OBJ_DIR)/setjmp.o $(OBJ_DIR)/dlfcn.o $(OBJ_DIR)/math.o $(OBJ_DIR)/libm.o $(OBJ_DIR)/signal.o $(OBJ_DIR)/locale.o $(OBJ_DIR)/process.o $(OBJ_DIR)/posix.o $(OBJ_DIR)/tty.o $(OBJ_DIR)/socket.o $(OBJ_DIR)/syslog.o $(OBJ_DIR)/event.o $(OBJ_DIR)/posix_extra.o $(OBJ_DIR)/compat.o $(OBJ_DIR)/getopt.o $(OBJ_DIR)/fnmatch.o $(OBJ_DIR)/complex.o $(OBJ_DIR)/regex.o $(OBJ_DIR)/iconv.o $(OBJ_DIR)/malloc.o $(OBJ_DIR)/fenv.o $(OBJ_DIR)/pthread.o $(OBJ_DIR)/wchar.o
+OBJECTS := $(OBJ_DIR)/runtime.o $(OBJ_DIR)/stdlib.o $(OBJ_DIR)/string.o $(OBJ_DIR)/ctype.o $(OBJ_DIR)/stdio.o $(OBJ_DIR)/scanf.o $(OBJ_DIR)/unistd.o $(OBJ_DIR)/time.o $(OBJ_DIR)/setjmp.o $(OBJ_DIR)/dlfcn.o $(OBJ_DIR)/signal.o $(OBJ_DIR)/locale.o $(OBJ_DIR)/process.o $(OBJ_DIR)/posix.o $(OBJ_DIR)/tty.o $(OBJ_DIR)/socket.o $(OBJ_DIR)/syslog.o $(OBJ_DIR)/event.o $(OBJ_DIR)/posix_extra.o $(OBJ_DIR)/compat.o $(OBJ_DIR)/getopt.o $(OBJ_DIR)/fnmatch.o $(OBJ_DIR)/regex.o $(OBJ_DIR)/iconv.o $(OBJ_DIR)/malloc.o $(OBJ_DIR)/pthread.o $(OBJ_DIR)/wchar.o
 SO_OBJ_DIR := $(OBJ_DIR)/pic
 SO_OBJECTS := $(OBJECTS:$(OBJ_DIR)/%.o=$(SO_OBJ_DIR)/%.o)
 TARGET := $(LIB_DIR)/libpurec.a
@@ -24,8 +24,15 @@ LD_INTERP := $(LIB_DIR)/ld-purec.so.1
 LD_INTERP_OBJECTS := $(LD_OBJ_DIR)/ld_interp.o $(LD_OBJ_DIR)/ld_interp_entry.o $(LD_OBJ_DIR)/ld_tls.o
 
 .PHONY: all
-COMPAT_LIBS := $(addprefix $(LIB_DIR)/lib,$(addsuffix .a,m pthread dl rt util))
-all: $(TARGET) $(SO_TARGET) $(CRT0) $(CRT0_PIC) $(LD_STUB) $(LD_INTERP) $(COMPAT_LIBS)
+LIBM_OBJECTS := $(addprefix $(OBJ_DIR)/libm/,math.o libm.o fenv.o complex.o)
+LIBM_SO_OBJECTS := $(LIBM_OBJECTS:$(OBJ_DIR)/%.o=$(SO_OBJ_DIR)/%.o)
+LIBM_A := $(LIB_DIR)/libm.a
+LIBM_SONAME := libm.so.6
+LIBM_SO_REAL := $(LIB_DIR)/$(LIBM_SONAME)
+LIBM_SO := $(LIB_DIR)/libm.so
+
+COMPAT_LIBS := $(addprefix $(LIB_DIR)/lib,$(addsuffix .a,pthread dl rt util))
+all: $(TARGET) $(SO_TARGET) $(LIBM_A) $(LIBM_SO) $(CRT0) $(CRT0_PIC) $(LD_STUB) $(LD_INTERP) $(COMPAT_LIBS)
 
 $(COMPAT_LIBS):
 	@mkdir -p $(LIB_DIR)
@@ -33,6 +40,8 @@ $(COMPAT_LIBS):
 	$(AR) rcs $@
 
 -include $(OBJECTS:.o=.d)
+-include $(LIBM_OBJECTS:.o=.d)
+-include $(LIBM_SO_OBJECTS:.o=.d)
 -include $(SO_OBJECTS:.o=.d)
 -include $(LD_STUB_OBJECTS:.o=.d)
 -include $(LD_INTERP_OBJECTS:.o=.d)
@@ -44,6 +53,18 @@ $(TARGET): $(OBJECTS)
 $(SO_REAL): $(SO_OBJECTS) $(SO_LD_SCRIPT)
 	@mkdir -p $(@D)
 	$(LD) $(SHLIB_LDFLAGS) $(call SHLIB_SONAME,$(SO_SONAME)) -T $(SO_LD_SCRIPT) -o $@ $(SO_OBJECTS)
+
+$(LIBM_A): $(LIBM_OBJECTS)
+	@mkdir -p $(@D)
+	rm -f $@
+	$(AR) rcs $@ $^
+
+$(LIBM_SO_REAL): $(LIBM_SO_OBJECTS) $(SO_LD_SCRIPT) $(SO_TARGET)
+	@mkdir -p $(@D)
+	$(LD) $(SHLIB_LDFLAGS) $(call SHLIB_SONAME,$(LIBM_SONAME)) -T $(SO_LD_SCRIPT) -o $@ $(LIBM_SO_OBJECTS) -L$(LIB_DIR) -lpurec
+
+$(LIBM_SO): $(LIBM_SO_REAL)
+	ln -sf $(LIBM_SONAME) $@
 
 $(SO_SONAME_LINK): $(SO_REAL)
 	ln -sf $(notdir $<) $@

@@ -6,7 +6,7 @@
 // 160 bits) up to 3.3e9; beyond that FPREM1 against a 66-bit pi is used and
 // the absolute error grows with the magnitude.
 
-#include "include/hosted/math.h"
+#include "../include/hosted/math.h"
 #include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>

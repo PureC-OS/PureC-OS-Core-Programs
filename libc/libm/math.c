@@ -4,11 +4,11 @@
 // state per thread); -mgeneral-regs-only targets must not link this.
 // Transcendental functions, sqrt and pow live in libm.c.
 
-#include "include/hosted/math.h"
+#include "../include/hosted/math.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "include/hosted/string.h"
+#include "../include/hosted/string.h"
 
 double fabs(double value) {
     uint64_t bits = 0;

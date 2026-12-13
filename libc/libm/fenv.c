@@ -1,6 +1,6 @@
 // PureC hosted libc: floating-point environment (x87 + SSE MXCSR). Userspace may use both units.
 
-#include "include/hosted/fenv.h"
+#include "../include/hosted/fenv.h"
 
 #define X87_DEFAULT_CONTROL 0x037f
 #define MXCSR_DEFAULT 0x1f80
