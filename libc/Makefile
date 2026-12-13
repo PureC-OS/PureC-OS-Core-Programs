@@ -48,9 +48,10 @@ $(COMPAT_LIBS):
 
 $(TARGET): $(OBJECTS)
 	@mkdir -p $(@D)
+	rm -f $@
 	$(AR) rcs $@ $^
 
-$(SO_REAL): $(SO_OBJECTS) $(SO_LD_SCRIPT)
+$(SO_REAL): $(SO_OBJECTS) $(SO_LD_SCRIPT) Makefile
 	@mkdir -p $(@D)
 	$(LD) $(SHLIB_LDFLAGS) $(call SHLIB_SONAME,$(SO_SONAME)) -T $(SO_LD_SCRIPT) -o $@ $(SO_OBJECTS)
 
