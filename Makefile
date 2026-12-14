@@ -451,9 +451,12 @@ $(PROGRAM_DIR)/httpsget: $(OBJ_DIR)/utils/test/httpsget/main.o $(LIB_DIR)/crt0.o
 
 
 CURL_DIR := $(ROOT_DIR)/curl
+OPENSSL_STAGE := $(BIN_DIR)/ns-stage
+LIBSSL := $(OPENSSL_STAGE)/lib/libssl.a
+LIBCRYPTO := $(OPENSSL_STAGE)/lib/libcrypto.a
 CURL_PRESENT := $(wildcard $(CURL_DIR)/lib/curl_setup.h)
 ifneq ($(CURL_PRESENT),)
-CURL_LIB_EXCLUDE := schannel sspi amigaos rustls mbedtls gtls vtls/apple openssl winapi multibyte \
+CURL_LIB_EXCLUDE := schannel sspi amigaos rustls mbedtls gtls vtls/apple wolfssl winapi multibyte \
 	version_win32 gsasl krb5 spnego asyn-ares ngtcp2 quiche vquic-tls capsule vssh/libssh rtsp \
 	win32_threads bearssl sectransp
 CURL_LIB_ALL := $(sort $(shell cd $(CURL_DIR)/lib && $(MAKE) -s -f $(ROOT_DIR)/mk/curl/list.mk VAR=CSOURCES 2>/dev/null))
@@ -462,11 +465,11 @@ CURL_TOOL_SOURCES := $(filter %.c,$(shell cd $(CURL_DIR)/src && $(MAKE) -s -f $(
 CURL_OBJ_DIR := $(BIN_DIR)/obj/curl
 CURL_OBJECTS := $(CURL_LIB_SOURCES:%.c=$(CURL_OBJ_DIR)/lib/%.o) $(CURL_TOOL_SOURCES:%.c=$(CURL_OBJ_DIR)/src/%.o)
 CURL_CFLAGS := -I$(ROOT_DIR)/mk/curl -I$(CURL_DIR)/include -I$(CURL_DIR)/lib -I$(CURL_DIR)/src \
-	-I$(LIBC_DIR)/include/hosted -I$(ROOT_DIR)/wolfssl -I$(ROOT_DIR)/wolfssl/purec \
-	-DWOLFSSL_USER_SETTINGS -DWOLF_PUREC_TLS -DHAVE_CONFIG_H -DBUILDING_LIBCURL -DCURL_STATICLIB \
+	-I$(LIBC_DIR)/include/hosted -I$(OPENSSL_STAGE)/include \
+	-DHAVE_CONFIG_H -DBUILDING_LIBCURL -DCURL_STATICLIB \
 	-include sys/select.h -w
 ifneq ($(wildcard $(ROOT_DIR)/netsurf-libs/zlib/zlib.h),)
-CURL_CFLAGS += -DHAVE_LIBZ -DHAVE_ZLIB_H -I$(ROOT_DIR)/netsurf-libs/zlib
+CURL_CFLAGS += -DHAVE_LIBZ -DCURL_HAVE_ZLIB -DHAVE_ZLIB_H -I$(ROOT_DIR)/netsurf-libs/zlib
 CURL_ZLIB := $(LIB_DIR)/libz.a
 
 $(LIB_DIR)/libz.a:
@@ -478,17 +481,20 @@ TARGETS += $(PROGRAM_DIR)/curl
 all: $(PROGRAM_DIR)/curl
 -include $(CURL_OBJECTS:.o=.d)
 
-$(CURL_OBJ_DIR)/lib/%.o: $(CURL_DIR)/lib/%.c $(LIBWOLF)
+$(LIBSSL) $(LIBCRYPTO):
+	$(MAKE) -C $(ROOT_DIR)/mk/openssl
+
+$(CURL_OBJ_DIR)/lib/%.o: $(CURL_DIR)/lib/%.c $(LIBSSL)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CURL_CFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
-$(CURL_OBJ_DIR)/src/%.o: $(CURL_DIR)/src/%.c $(LIBWOLF)
+$(CURL_OBJ_DIR)/src/%.o: $(CURL_DIR)/src/%.c $(LIBSSL)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CURL_CFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
-$(PROGRAM_DIR)/curl: $(CURL_OBJECTS) $(LIB_DIR)/crt0.o $(LIBWOLF) $(CURL_ZLIB) $(LIBPUREFS) $(LIBPUREC) $(LINKER_SCRIPT)
+$(PROGRAM_DIR)/curl: $(CURL_OBJECTS) $(LIB_DIR)/crt0.o $(LIBSSL) $(LIBCRYPTO) $(CURL_ZLIB) $(LIBPUREFS) $(LIBPUREC) $(LINKER_SCRIPT)
 	@mkdir -p $(@D)
-	$(LD) -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(CURL_OBJECTS) $(LIBWOLF) $(CURL_ZLIB) $(LIBPUREFS) $(LIBPUREC) $(LIBGCC)
+	$(LD) -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(CURL_OBJECTS) $(LIBSSL) $(LIBCRYPTO) $(CURL_ZLIB) $(LIBPUREFS) $(LIBPUREC) $(LIBGCC)
 endif
 
 $(OBJ_DIR)/proctest/main.o: $(SRC_DIR)/proctest/main.c
