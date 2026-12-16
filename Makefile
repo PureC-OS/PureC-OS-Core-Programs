@@ -84,39 +84,25 @@ LUA_OBJECTS := $(LUA_SOURCES:%.c=$(OBJ_DIR)/%.o)
 TARGETS := \
 	$(PROGRAM_DIR)/init \
 	$(PROGRAM_DIR)/initctl \
-	$(PROGRAM_DIR)/installer \
 	$(PROGRAM_DIR)/getty \
 	$(PROGRAM_DIR)/system \
-  	$(PROGRAM_DIR)/hello \
-  	$(PROGRAM_DIR)/forktest \
   	$(PROGRAM_DIR)/sh \
-  	$(PROGRAM_DIR)/proctest \
-  	$(PROGRAM_DIR)/thrtest \
-  	$(PROGRAM_DIR)/posixtest \
-  	$(PROGRAM_DIR)/fbtest \
-  	$(PROGRAM_DIR)/udptest \
   	$(PROGRAM_DIR)/netd \
   	$(PROGRAM_DIR)/resolved \
   	$(PROGRAM_DIR)/ntpd \
   	$(PROGRAM_DIR)/dhcpc \
-  	$(PROGRAM_DIR)/memhog \
-  	$(PROGRAM_DIR)/memtest \
   	$(PROGRAM_DIR)/journalctl \
-  	$(PROGRAM_DIR)/httpget \
-  	$(PROGRAM_DIR)/httpsget \
-  	$(PROGRAM_DIR)/fputest \
 	$(PROGRAM_DIR)/mkfs \
  	$(PROGRAM_DIR)/battery \
- 	$(PROGRAM_DIR)/burn \
- 	$(PROGRAM_DIR)/eat \
  	$(PROGRAM_DIR)/cpuinfo \
  	$(PROGRAM_DIR)/hddcheck \
-	$(PROGRAM_DIR)/monitor \
-	$(PROGRAM_DIR)/strace \
 	$(PROGRAM_DIR)/trace \
 	$(UTIL_TARGETS) \
 	$(PROGRAM_DIR)/sudo \
 	$(PROGRAM_DIR)/visudo
+
+EXTRA_TARGETS := $(PROGRAM_DIR)/installer $(PROGRAM_DIR)/httpsget $(PROGRAM_DIR)/monitor $(PROGRAM_DIR)/strace \
+	$(PROGRAM_DIR)/hello $(PROGRAM_DIR)/forktest $(PROGRAM_DIR)/proctest $(PROGRAM_DIR)/thrtest $(PROGRAM_DIR)/posixtest $(PROGRAM_DIR)/fbtest $(PROGRAM_DIR)/udptest $(PROGRAM_DIR)/memhog $(PROGRAM_DIR)/memtest $(PROGRAM_DIR)/httpget $(PROGRAM_DIR)/fputest $(PROGRAM_DIR)/burn $(PROGRAM_DIR)/eat
 
 PORT_TARGETS := $(PROGRAM_DIR)/lua
 	
@@ -157,7 +143,7 @@ SIGN_KEY ?= $(HOME)/.config/purec-pkg/signing.pem
 PKG_DIR := $(ROOT_DIR)/programs/purec-os-pkg
 
 .NOTPARALLEL:
-.PHONY: all ports packages FORCE
+.PHONY: all ports extra packages FORCE
 FORCE:
 
 $(PROGRAM_DIR)/monitor: FORCE
@@ -174,6 +160,8 @@ packages: all
 
 ports: $(PORT_TARGETS)
 
+extra: $(EXTRA_TARGETS)
+
 -include $(PLAIN_OBJECTS:.o=.d) $(GENERAL_OBJECTS:.o=.d) $(GENERAL_CPP_OBJECTS:.o=.d) $(LUA_OBJECTS:.o=.d) $(OBJ_DIR)/tcc/tcc.d
 
 $(GENERAL_OBJECTS): PRIVATE_CFLAGS :=
@@ -189,8 +177,8 @@ $(LIB_DIR)/libpurec.so $(LIB_DIR)/ld-purec.so.1 $(DYN_LD_STUB):
 PIE_LD_SCRIPT := $(ROOT_DIR)/linker-userspace-pie.ld
 PIE_INTERP_SCRIPT := $(ROOT_DIR)/linker-userspace-pie-interp.ld
 DYN_TARGETS := $(PROGRAM_DIR)/echo-dyn $(PROGRAM_DIR)/dltest-dyn $(LIB_DIR)/libdltest.so $(LIB_DIR)/libdltest2.so
-TARGETS += $(DYN_TARGETS)
-all: $(DYN_TARGETS)
+EXTRA_TARGETS += $(DYN_TARGETS)
+extra: $(DYN_TARGETS)
 CRYPT_SO_REAL := $(LIB_DIR)/libpurecrypt.so.$(LIBPURECRYPT_SOVER)
 CRYPT_SO_TARGETS := $(CRYPT_SO_REAL) $(LIB_DIR)/libpurecrypt.so.$(LIBPURECRYPT_SOMAJOR) $(LIB_DIR)/libpurecrypt.so
 all: $(CRYPT_SO_TARGETS)
@@ -476,9 +464,8 @@ $(LIB_DIR)/libz.a:
 	$(MAKE) -C $(ROOT_DIR)/mk/netsurf zlib
 endif
 LIBGCC := $(shell $(CC) -print-libgcc-file-name)
-TARGETS += $(PROGRAM_DIR)/curl
-# "all: $(TARGETS)" above already expanded its list, so curl must be added to it here.
-all: $(PROGRAM_DIR)/curl
+PORT_TARGETS += $(PROGRAM_DIR)/curl
+ports: $(PROGRAM_DIR)/curl
 -include $(CURL_OBJECTS:.o=.d)
 
 $(LIBSSL) $(LIBCRYPTO):
