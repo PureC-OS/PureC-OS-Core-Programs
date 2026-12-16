@@ -836,6 +836,20 @@ static int generate_initramfs(const char *root, const char *boot, const char *ve
         save = nl + 1;
     }
     if (!rc)
+        rc = cpio_entry(&cpio, &ino, "mnt", 040755, NULL, 0) || cpio_entry(&cpio, &ino, "sbin", 040755, NULL, 0);
+    if (!rc) {
+        char file[UTIL_PATH];
+        util_join(file, sizeof(file), r, "sbin/emergency");
+        size_t size;
+        char *data = util_exists(file) ? read_all(file, &size) : NULL;
+        if (data) {
+            rc = cpio_entry(&cpio, &ino, "sbin/emergency", 0100755, data, size);
+            free(data);
+        } else {
+            fprintf(stderr, "mkinitcpio: warning: %s is missing, the initramfs will have no emergency shell\n", file);
+        }
+    }
+    if (!rc)
         rc = cpio_entry(&cpio, &ino, "TRAILER!!!", 0, NULL, 0);
     free(names.p);
     if (rc) {
