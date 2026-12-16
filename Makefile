@@ -99,7 +99,8 @@ TARGETS := \
 	$(PROGRAM_DIR)/trace \
 	$(UTIL_TARGETS) \
 	$(PROGRAM_DIR)/sudo \
-	$(PROGRAM_DIR)/visudo
+	$(PROGRAM_DIR)/visudo \
+	$(PROGRAM_DIR)/emergency
 
 EXTRA_TARGETS := $(PROGRAM_DIR)/installer $(PROGRAM_DIR)/httpsget $(PROGRAM_DIR)/monitor $(PROGRAM_DIR)/strace \
 	$(PROGRAM_DIR)/hello $(PROGRAM_DIR)/forktest $(PROGRAM_DIR)/proctest $(PROGRAM_DIR)/thrtest $(PROGRAM_DIR)/posixtest $(PROGRAM_DIR)/fbtest $(PROGRAM_DIR)/udptest $(PROGRAM_DIR)/memhog $(PROGRAM_DIR)/memtest $(PROGRAM_DIR)/httpget $(PROGRAM_DIR)/fputest $(PROGRAM_DIR)/burn $(PROGRAM_DIR)/eat
@@ -228,6 +229,24 @@ $(PROGRAM_DIR)/dltest-dyn: $(OBJ_DIR)/dltest/main-pic.o $(DYN_DEPS) $(PIE_INTERP
 $(UTIL_OBJECTS): $(OBJ_DIR)/utils/%.o: $(SRC_DIR)/utils/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+
+EMERGENCY_APPLETS := ls cat mount umount blkid fdisk mkinitcpio reboot
+EMERGENCY_APPLET_OBJECTS := $(EMERGENCY_APPLETS:%=$(OBJ_DIR)/emergency/applet-%.o)
+EMERGENCY_OBJECTS := $(OBJ_DIR)/emergency/main.o $(EMERGENCY_APPLET_OBJECTS)
+
+$(OBJ_DIR)/emergency/main.o: $(SRC_DIR)/emergency/main.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/emergency/applet-%.o: $(SRC_DIR)/utils/%/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted -Dmain=$*_main $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+
+-include $(EMERGENCY_OBJECTS:.o=.d)
+
+$(PROGRAM_DIR)/emergency: $(EMERGENCY_OBJECTS) $(UTIL_LIB_OBJECTS) $(LIB_DIR)/crt0.o $(LIBPUREFS) $(LIBPUREC) $(LINKER_SCRIPT)
+	@mkdir -p $(@D)
+	$(LD) -S -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(EMERGENCY_OBJECTS) $(UTIL_LIB_OBJECTS) $(LIBPUREFS) $(LIBPUREC)
 
 SUDO_OBJECTS := $(OBJ_DIR)/utils/sudo/sudo.o $(OBJ_DIR)/utils/sudo/sudoers.o
 VISUDO_OBJECTS := $(OBJ_DIR)/utils/visudo/visudo.o $(OBJ_DIR)/utils/sudo/sudoers.o
