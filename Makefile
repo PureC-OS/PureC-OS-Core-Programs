@@ -238,9 +238,12 @@ $(OBJ_DIR)/emergency/main.o: $(SRC_DIR)/emergency/main.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/emergency/applet-%.o: $(SRC_DIR)/utils/%/%.c
-	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted -Dmain=$*_main $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+define EMERGENCY_APPLET_RULE
+$(OBJ_DIR)/emergency/applet-$(1).o: $(SRC_DIR)/utils/$(1)/$(1).c
+	@mkdir -p $$(@D)
+	$$(CC) $$(CPPFLAGS) -I$$(LIBC_DIR)/include/hosted -Dmain=$(1)_main $$(DEPFLAGS) $$(USER_CFLAGS) -c $$< -o $$@
+endef
+$(foreach a,$(EMERGENCY_APPLETS),$(eval $(call EMERGENCY_APPLET_RULE,$(a))))
 
 -include $(EMERGENCY_OBJECTS:.o=.d)
 
