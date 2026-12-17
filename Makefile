@@ -306,9 +306,16 @@ $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS)  $(DEPFLAGS) $(USER_CFLAGS) $(PRIVATE_CXXFLAGS) -c $< -o $@
 
-$(PROGRAM_DIR)/init: $(OBJ_DIR)/init/main.o $(LIB_DIR)/crt0.o $(LIBPUREC) $(LINKER_SCRIPT)
+KERNEL_TREE := $(or $(PUREC_ROOT),$(ROOT_DIR))
+$(OBJ_DIR)/init/bugcheck_codes.o: $(KERNEL_TREE)/src/kernel/postmortem/bugcheck_codes.c
 	@mkdir -p $(@D)
-	$(LD) -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(OBJ_DIR)/init/main.o $(LIBPUREC)
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+
+INIT_OBJECTS := $(OBJ_DIR)/init/main.o $(OBJ_DIR)/init/crash.o $(OBJ_DIR)/init/bugcheck_codes.o
+
+$(PROGRAM_DIR)/init: $(INIT_OBJECTS) $(LIB_DIR)/crt0.o $(LIBPUREC) $(LINKER_SCRIPT)
+	@mkdir -p $(@D)
+	$(LD) -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(INIT_OBJECTS) $(LIBPUREC)
 
 $(PROGRAM_DIR)/initctl: $(OBJ_DIR)/initctl/main.o $(LIB_DIR)/crt0.o $(LIBPUREC) $(LINKER_SCRIPT)
 	@mkdir -p $(@D)
@@ -419,6 +426,10 @@ $(PROGRAM_DIR)/forktest: $(OBJ_DIR)/forktest/main.o $(LIB_DIR)/crt0.o $(LIBPUREF
 	$(LD) -T $(LINKER_SCRIPT) -o $@ $(LIB_DIR)/crt0.o $(OBJ_DIR)/forktest/main.o $(LIBPUREFS) $(LIBPUREC)
 
 $(OBJ_DIR)/init/main.o $(OBJ_DIR)/initctl/main.o $(OBJ_DIR)/installer/main.o $(OBJ_DIR)/getty/main.o: $(OBJ_DIR)/%/main.o: $(SRC_DIR)/%/main.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/init/crash.o: $(SRC_DIR)/init/crash.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 

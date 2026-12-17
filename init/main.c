@@ -15,6 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "libc/include/purec.h"
+#include "crash.h"
 
 #define MAX_UNITS 96
 #define MAX_DEPS 16
@@ -1147,6 +1148,15 @@ int main(void)
     mkdir(REQ_DIR, 0733);
     chmod(REQ_DIR, 01733);
     read_cmdline();
+    char *crash = NULL;
+    int saved = crash_report_save(&crash);
+    if (saved > 0) {
+        console("init: the previous boot ended with a kernel panic, crash report saved to %s", crash);
+        syslog(LOG_WARNING, "crash report from the previous boot saved to %s", crash);
+    } else if (saved < 0) {
+        console("init: the previous boot ended with a kernel panic, but saving the crash report failed");
+    }
+    free(crash);
     load_closure(default_target);
     struct unit *target = find_unit(default_target);
     if (!target || !target->loaded) {

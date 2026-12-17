@@ -10,8 +10,9 @@ linker scripts, crt0, libpurec, libwolf and the other libraries are taken from R
     make ports      lua, vim, tcc
     make packages   one .pkg.tar.gz (+ .sig when ~/.config/purec-pkg/signing.pem exists) per package in $(BIN_DIR)/core-repo
 
-`make iso` in the OS repo runs `make packages` here, installs the packages with the host pkg into $(BIN_DIR)/stage
-and puts that tree into the initramfs (mk/pkg/stage.sh, mk/gen_assets.py --stage).
+`make iso` in the OS repo builds the programs here (`make programs`), lays out the core root file system in
+$(BIN_DIR)/stage with mk/stage_core.py (it uses mkpackages.py and packages.conf) and puts that tree into the
+initramfs (mk/gen_assets.py --stage). `make packages` is still available for building the .pkg.tar.gz files.
 
 Version 1.0.0 (file VERSION), pkgrel 1. The file list of each package is packages.conf; mkpackages.py builds them.
 
