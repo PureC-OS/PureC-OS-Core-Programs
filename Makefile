@@ -294,7 +294,7 @@ $(PROGRAM_DIR)/strace: FORCE $(TRACELIB_OBJ)
 $(LIBPUREFS):
 	$(MAKE) -C $(KERNEL_TREE)/src/libfs
 
-$(OBJ_DIR)/accounts/install_accounts.o: $(KERNEL_TREE)/src/fs/install_accounts.c
+$(OBJ_DIR)/accounts/install_accounts.o: $(KERNEL_TREE)/src/kernel/install/install_accounts.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
