@@ -34,7 +34,7 @@ OBJ += $(addprefix $(BUILD)/, $(SRC_C:.c=.o))
 
 LIBPUREC := $(BIN_DIR)/lib/libpurec.a
 CRT0 := $(BIN_DIR)/lib/crt0.o
-LINKER_SCRIPT := $(ROOT_DIR)/linker-userspace.ld
+LINKER_SCRIPT := $(or $(PUREC_ROOT),$(ROOT_DIR))/linker-userspace.ld
 
 .PHONY: all
 all: $(PROGRAM)

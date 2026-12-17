@@ -11,7 +11,7 @@ LIBPG := $(BIN_DIR)/libgui/libpg.so
 LIBVB := $(BIN_DIR)/video-backend/libvb.so
 LIBPUREC := $(LIB_DIR)/libpurec.so
 CRT0 := $(DYN_CRT0)
-LINKER_SCRIPT := $(ROOT_DIR)/linker-userspace-pie-interp.ld
+LINKER_SCRIPT := $(or $(PUREC_ROOT),$(ROOT_DIR))/linker-userspace-pie-interp.ld
 
 CFLAGS := $(CPPFLAGS) -I$(LIBC_DIR)/include/hosted -I$(LIBGUI_DIR)/include -I$(VB_DIR)/include \
 	$(DYN_CFLAGS) -O2 -Wall -Wextra $(DEPFLAGS)

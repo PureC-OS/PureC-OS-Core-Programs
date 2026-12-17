@@ -2,7 +2,10 @@
 SRC_DIR := $(CURDIR)
 ROOT_DIR ?= $(abspath ../..)
 include $(ROOT_DIR)/mk/toolchain.mk
-CPPFLAGS += -I$(ROOT_DIR)/src
+# KERNEL_TREE — дерево ядра. Обычно это ROOT_DIR, но когда нас собирает Test-DIST,
+# ROOT_DIR = дистрибутив (там vim/tcc/curl/pkg), а ядро лежит в PUREC_ROOT.
+KERNEL_TREE := $(or $(PUREC_ROOT),$(ROOT_DIR))
+CPPFLAGS += -I$(KERNEL_TREE)/src
 
 OBJ_DIR := $(BIN_DIR)/obj/programs
 PROGRAM_DIR := $(BIN_DIR)/programs
@@ -11,10 +14,10 @@ LIBPUREC := $(LIB_DIR)/libpurec.a
 LIBPUREFS := $(LIB_DIR)/libpurefs.a
 LIBPUREAUDIO := $(LIB_DIR)/libpureaudio.a
 LIBPURECRYPT := $(LIB_DIR)/libpurecrypt.a
-CRYPT_DIR := $(ROOT_DIR)/libxcrypt
+CRYPT_DIR := $(KERNEL_TREE)/libxcrypt
 # Куда libxcrypt кладёт свои объекты (дистрибутив уводит их в свой bin/).
 CRYPT_BUILD ?= $(CRYPT_DIR)/build
-LINKER_SCRIPT := $(ROOT_DIR)/linker-userspace.ld
+LINKER_SCRIPT := $(KERNEL_TREE)/linker-userspace.ld
 
 PLAIN_SOURCES := \
 	init/main.c \
@@ -156,7 +159,7 @@ all: $(TARGETS)
 
 packages: all
 	@if test -f $(PKG_DIR)/Makefile; then $(MAKE) -C $(PKG_DIR) package; fi
-	python3 $(SRC_DIR)/mkpackages.py --root $(ROOT_DIR) --programs $(PROGRAM_DIR) --conf $(SRC_DIR)/packages.conf --bin $(BIN_DIR) \
+	python3 $(SRC_DIR)/mkpackages.py --root $(KERNEL_TREE) --programs $(PROGRAM_DIR) --conf $(SRC_DIR)/packages.conf --bin $(BIN_DIR) \
 		--version $(VERSION) --pkgrel $(PKGREL) --out $(REPO_DIR) --sign-key $(SIGN_KEY)
 	@if test -d $(BIN_DIR)/repo; then cp $(BIN_DIR)/repo/pkg-*.pkg.tar.gz* $(REPO_DIR)/ 2>/dev/null || true; fi
 	@ls $(REPO_DIR)
@@ -177,8 +180,8 @@ $(LIBPUREC):
 $(LIB_DIR)/libpurec.so $(LIB_DIR)/ld-purec.so.1 $(DYN_LD_STUB):
 	$(MAKE) -C $(LIBC_DIR)
 
-PIE_LD_SCRIPT := $(ROOT_DIR)/linker-userspace-pie.ld
-PIE_INTERP_SCRIPT := $(ROOT_DIR)/linker-userspace-pie-interp.ld
+PIE_LD_SCRIPT := $(KERNEL_TREE)/linker-userspace-pie.ld
+PIE_INTERP_SCRIPT := $(KERNEL_TREE)/linker-userspace-pie-interp.ld
 DYN_TARGETS := $(PROGRAM_DIR)/echo-dyn $(PROGRAM_DIR)/dltest-dyn $(LIB_DIR)/libdltest.so $(LIB_DIR)/libdltest2.so
 EXTRA_TARGETS += $(DYN_TARGETS)
 extra: $(DYN_TARGETS)
@@ -289,9 +292,9 @@ $(PROGRAM_DIR)/strace: FORCE $(TRACELIB_OBJ)
 	$(MAKE) -C $(SRC_DIR)/strace ROOT_DIR=$(ROOT_DIR) TRACELIB_OBJ=$(TRACELIB_OBJ)
 
 $(LIBPUREFS):
-	$(MAKE) -C $(ROOT_DIR)/src/libfs
+	$(MAKE) -C $(KERNEL_TREE)/src/libfs
 
-$(OBJ_DIR)/accounts/install_accounts.o: $(ROOT_DIR)/src/fs/install_accounts.c
+$(OBJ_DIR)/accounts/install_accounts.o: $(KERNEL_TREE)/src/fs/install_accounts.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
