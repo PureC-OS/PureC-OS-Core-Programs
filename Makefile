@@ -12,6 +12,8 @@ LIBPUREFS := $(LIB_DIR)/libpurefs.a
 LIBPUREAUDIO := $(LIB_DIR)/libpureaudio.a
 LIBPURECRYPT := $(LIB_DIR)/libpurecrypt.a
 CRYPT_DIR := $(ROOT_DIR)/libxcrypt
+# Куда libxcrypt кладёт свои объекты (дистрибутив уводит их в свой bin/).
+CRYPT_BUILD ?= $(CRYPT_DIR)/build
 LINKER_SCRIPT := $(ROOT_DIR)/linker-userspace.ld
 
 PLAIN_SOURCES := \
@@ -185,9 +187,9 @@ CRYPT_SO_TARGETS := $(CRYPT_SO_REAL) $(LIB_DIR)/libpurecrypt.so.$(LIBPURECRYPT_S
 all: $(CRYPT_SO_TARGETS)
 
 $(CRYPT_SO_REAL):
-	$(MAKE) -C $(CRYPT_DIR) shared SOMAJOR=$(LIBPURECRYPT_SOMAJOR) SOVER=$(LIBPURECRYPT_SOVER) CROSS=$(CROSS)
+	$(MAKE) -C $(CRYPT_DIR) shared SOMAJOR=$(LIBPURECRYPT_SOMAJOR) SOVER=$(LIBPURECRYPT_SOVER) CROSS=$(CROSS) BUILD=$(CRYPT_BUILD)
 	@mkdir -p $(@D)
-	cp $(CRYPT_DIR)/build/libpurecrypt.so.$(LIBPURECRYPT_SOVER) $@
+	cp $(CRYPT_BUILD)/libpurecrypt.so.$(LIBPURECRYPT_SOVER) $@
 
 $(LIB_DIR)/libpurecrypt.so.$(LIBPURECRYPT_SOMAJOR): $(CRYPT_SO_REAL)
 	ln -sf $(notdir $<) $@
@@ -294,9 +296,9 @@ $(OBJ_DIR)/accounts/install_accounts.o: $(ROOT_DIR)/src/fs/install_accounts.c
 	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(USER_CFLAGS) -c $< -o $@
 
 $(LIBPURECRYPT):
-	$(MAKE) -C $(CRYPT_DIR)
+	$(MAKE) -C $(CRYPT_DIR) BUILD=$(CRYPT_BUILD)
 	@mkdir -p $(LIB_DIR)
-	cp $(CRYPT_DIR)/build/libpurecrypt.a $@
+	cp $(CRYPT_BUILD)/libpurecrypt.a $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(@D)
