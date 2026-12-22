@@ -7,11 +7,13 @@
 #include <pthread.h>
 #include <pwd.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
+#include <sys/signalfd.h>
 #include <sys/file.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
@@ -975,6 +977,329 @@ static void test_libc_extra(void)
     unlink("/tmp/posixtest.fa");
 }
 
+static void test_signalfd(void)
+{
+    sigset_t mask, before, waiting;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGUSR1);
+    sigaddset(&mask, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &mask, &before);
+    int fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+    struct signalfd_siginfo info;
+    check("signalfd create", fd >= 0);
+    check("signalfd empty EAGAIN", read(fd, &info, sizeof(info)) < 0 && errno == EAGAIN);
+    check("signalfd short buffer", read(fd, &info, 8) < 0 && errno == EINVAL);
+    int ep = epoll_create1(0);
+    struct epoll_event event = {.events = EPOLLIN, .data.fd = fd};
+    epoll_ctl(ep, EPOLL_CTL_ADD, fd, &event);
+    check("signalfd epoll quiet", epoll_wait(ep, &event, 1, 0) == 0);
+    kill(getpid(), SIGUSR1);
+    check("signalfd epoll ready", epoll_wait(ep, &event, 1, 1000) == 1);
+    check("signalfd read", read(fd, &info, sizeof(info)) == sizeof(info) &&
+                               info.ssi_signo == SIGUSR1);
+    sigpending(&waiting);
+    check("signalfd consumed signal", !sigismember(&waiting, SIGUSR1));
+    pid_t child = fork();
+    if (child == 0)
+    {
+        usleep(100000);
+        _exit(0);
+    }
+    check("signalfd SIGCHLD wakes epoll", epoll_wait(ep, &event, 1, 5000) == 1);
+    check("signalfd SIGCHLD read", read(fd, &info, sizeof(info)) == sizeof(info) &&
+                                       info.ssi_signo == SIGCHLD);
+    waitpid(child, 0, 0);
+    int blocking = signalfd(-1, &mask, 0);
+    pid_t parent = getpid();
+    child = fork();
+    if (child == 0)
+    {
+        usleep(100000);
+        kill(parent, SIGUSR1);
+        _exit(0);
+    }
+    check("signalfd blocking read", read(blocking, &info, sizeof(info)) == sizeof(info) &&
+                                        info.ssi_signo == SIGUSR1);
+    waitpid(child, 0, 0);
+    close(blocking);
+    close(ep);
+    close(fd);
+    sigprocmask(SIG_SETMASK, &before, 0);
+}
+
+static jmp_buf fault_return;
+static void *volatile fault_address;
+static volatile int fault_signal;
+static volatile int fault_code;
+
+static void fault_handler(int sig, siginfo_t *info, void *context)
+{
+    (void)context;
+    fault_signal = sig;
+    fault_address = info ? info->si_addr : 0;
+    fault_code = info ? info->si_code : 0;
+    longjmp(fault_return, 1);
+}
+
+static void test_fault_siginfo(void)
+{
+    struct sigaction action, old_segv, old_bus;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = fault_handler;
+    action.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigaction(SIGSEGV, &action, &old_segv);
+    sigaction(SIGBUS, &action, &old_bus);
+    volatile char *bad = (volatile char *)0x123456000UL;
+    if (!setjmp(fault_return))
+        *bad = 1;
+    check("siginfo SIGSEGV address", fault_signal == SIGSEGV && fault_address == (void *)bad &&
+                                         fault_code == SEGV_MAPERR);
+    int fd = memfd_create("bus", MFD_CLOEXEC);
+    ftruncate(fd, 4096);
+    volatile char *map = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (!setjmp(fault_return))
+        map[4096] = 1;
+    check("siginfo SIGBUS past end", fault_signal == SIGBUS &&
+                                         fault_address == (void *)(map + 4096) &&
+                                         fault_code == BUS_ADRERR);
+    munmap((void *)map, 8192);
+    close(fd);
+    sigaction(SIGSEGV, &old_segv, 0);
+    sigaction(SIGBUS, &old_bus, 0);
+}
+
+static ssize_t send_descriptors(int sock, const int *fds, int count)
+{
+    char control[CMSG_SPACE(253 * sizeof(int))];
+    char byte = 'f';
+    struct iovec iov = {&byte, 1};
+    struct msghdr msg = {0};
+    memset(control, 0, sizeof(control));
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = CMSG_SPACE(count * sizeof(int));
+    struct cmsghdr *header = CMSG_FIRSTHDR(&msg);
+    header->cmsg_level = SOL_SOCKET;
+    header->cmsg_type = SCM_RIGHTS;
+    header->cmsg_len = CMSG_LEN(count * sizeof(int));
+    memcpy(CMSG_DATA(header), fds, count * sizeof(int));
+    return sendmsg(sock, &msg, MSG_DONTWAIT);
+}
+
+static int recv_descriptors(int sock, int *fds)
+{
+    char control[CMSG_SPACE(253 * sizeof(int))];
+    char byte;
+    struct iovec iov = {&byte, 1};
+    struct msghdr msg = {0};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = sizeof(control);
+    if (recvmsg(sock, &msg, MSG_DONTWAIT) != 1)
+        return -1;
+    struct cmsghdr *header = CMSG_FIRSTHDR(&msg);
+    if (!header)
+        return 0;
+    int count = (int)((header->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+    memcpy(fds, CMSG_DATA(header), count * sizeof(int));
+    return count;
+}
+
+static void test_scm_many(void)
+{
+    int pair[2], sent[28], got[253];
+    socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+    int event = eventfd(7, EFD_NONBLOCK);
+    for (int i = 0; i < 28; i++)
+        sent[i] = event;
+    check("scm 28 fds send", send_descriptors(pair[0], sent, 28) == 1);
+    int count = recv_descriptors(pair[1], got);
+    uint64_t value = 0;
+    check("scm 28 fds receive", count == 28 && read(got[27], &value, 8) == 8 && value == 7);
+    for (int i = 0; i < count; i++)
+        close(got[i]);
+    int queued = 0;
+    while (queued < 40 && send_descriptors(pair[0], sent, 1) == 1)
+        queued++;
+    int received = 0;
+    while (recv_descriptors(pair[1], got) == 1)
+    {
+        close(got[0]);
+        received++;
+    }
+    check("scm 40 queued messages", queued == 40 && received == 40);
+    int inner[2];
+    char byte;
+    socketpair(AF_UNIX, SOCK_STREAM, 0, inner);
+    send_descriptors(pair[0], &inner[0], 1);
+    close(inner[0]);
+    check("scm dropped socket recv", read(pair[1], &byte, 1) == 1);
+    check("scm dropped socket closed", read(inner[1], &byte, 1) == 0);
+    close(inner[1]);
+    close(event);
+    close(pair[0]);
+    close(pair[1]);
+}
+
+static void test_shared_growth(void)
+{
+    int fd = memfd_create("grow", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    ftruncate(fd, 8192);
+    char *first = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    char *guard = mmap(first + 8192, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    strcpy(first + 4096, "kept");
+    ftruncate(fd, 65536);
+    char *second = mremap(first, 8192, 65536, MREMAP_MAYMOVE);
+    check("mremap shared moves", second != MAP_FAILED && second != first);
+    char *other = mmap(0, 65536, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (second != MAP_FAILED && other != MAP_FAILED)
+    {
+        check("mremap shared keeps data", strcmp(second + 4096, "kept") == 0);
+        strcpy(second + 61440, "tail");
+        check("mremap shared stays shared", strcmp(other + 61440, "tail") == 0);
+        char *shrunk = mremap(second, 65536, 4096, 0);
+        check("mremap shared shrinks", shrunk == second);
+        munmap(second, 4096);
+        munmap(other, 65536);
+    }
+    munmap(guard, 4096);
+    check("seals start empty", fcntl(fd, F_GET_SEALS) == 0);
+    check("seals add", fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_SEAL) == 0);
+    check("seal blocks shrink", ftruncate(fd, 4096) < 0 && errno == EPERM);
+    check("seal allows grow", ftruncate(fd, 131072) == 0);
+    check("seal is final", fcntl(fd, F_ADD_SEALS, F_SEAL_GROW) < 0 && errno == EPERM);
+    close(fd);
+}
+
+static void test_flock(void)
+{
+    const char *path = "/tmp/posixtest.lock";
+    int first = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    int second = open(path, O_RDWR | O_CLOEXEC);
+    check("flock exclusive", flock(first, LOCK_EX | LOCK_NB) == 0);
+    check("flock conflict", flock(second, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK);
+    flock(first, LOCK_UN);
+    check("flock after unlock", flock(second, LOCK_EX | LOCK_NB) == 0);
+    close(second);
+    check("flock after close", flock(first, LOCK_SH | LOCK_NB) == 0);
+    second = open(path, O_RDWR | O_CLOEXEC);
+    check("flock shared twice", flock(second, LOCK_SH | LOCK_NB) == 0);
+    flock(first, LOCK_UN);
+    flock(second, LOCK_UN);
+    int ready[2];
+    pipe(ready);
+    pid_t child = fork();
+    if (child == 0)
+    {
+        int own = open(path, O_RDWR);
+        flock(own, LOCK_EX);
+        write(ready[1], "r", 1);
+        usleep(200000);
+        _exit(0);
+    }
+    char byte;
+    read(ready[0], &byte, 1);
+    long start = now_ms();
+    check("flock waits for exit", flock(first, LOCK_EX) == 0 && now_ms() - start >= 100);
+    waitpid(child, 0, 0);
+    close(ready[0]);
+    close(ready[1]);
+    close(first);
+    close(second);
+    unlink(path);
+}
+
+static volatile int epoll_stop;
+static int epoll_misses[4];
+
+static void *epoll_parallel(void *argument)
+{
+    int *misses = argument;
+    int event = eventfd(1, EFD_NONBLOCK);
+    int ep = epoll_create1(0);
+    struct epoll_event item = {.events = EPOLLIN};
+    epoll_ctl(ep, EPOLL_CTL_ADD, event, &item);
+    while (!epoll_stop)
+        if (epoll_wait(ep, &item, 1, 0) != 1)
+            (*misses)++;
+    close(ep);
+    close(event);
+    return 0;
+}
+
+static void test_epoll_scale(void)
+{
+    int ep = epoll_create1(0);
+    int fds[200];
+    int added = 0;
+    for (int i = 0; i < 200; i++)
+    {
+        struct epoll_event item = {.events = EPOLLIN, .data.u32 = (uint32_t)i};
+        fds[i] = eventfd(1, EFD_NONBLOCK);
+        if (fds[i] >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, fds[i], &item) == 0)
+            added++;
+    }
+    check("epoll 200 descriptors", added == 200);
+    static char seen[200];
+    struct epoll_event ready[16];
+    for (int round = 0; round < 40; round++)
+    {
+        int count = epoll_wait(ep, ready, 16, 0);
+        for (int i = 0; i < count; i++)
+            seen[ready[i].data.u32] = 1;
+    }
+    int reached = 0;
+    for (int i = 0; i < 200; i++)
+        reached += seen[i];
+    check("epoll serves every descriptor", reached == 200);
+    for (int i = 0; i < 200; i++)
+        close(fds[i]);
+    close(ep);
+    int many[60];
+    int created = 0;
+    for (int i = 0; i < 60; i++)
+        if ((many[i] = epoll_create1(0)) >= 0)
+            created++;
+    check("epoll 60 instances", created == 60);
+    for (int i = 0; i < 60; i++)
+        close(many[i]);
+    pthread_t threads[4];
+    for (int i = 0; i < 4; i++)
+        pthread_create(&threads[i], 0, epoll_parallel, &epoll_misses[i]);
+    usleep(500000);
+    epoll_stop = 1;
+    int misses = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        pthread_join(threads[i], 0);
+        misses += epoll_misses[i];
+    }
+    check("epoll parallel no misses", misses == 0);
+}
+
+static void test_stdio_memory(void)
+{
+    char *text = 0;
+    size_t size = 0;
+    FILE *stream = open_memstream(&text, &size);
+    check("open_memstream", stream != 0);
+    fprintf(stream, "%s-%d", "way", 42);
+    fflush(stream);
+    check("open_memstream flush", size == 6 && strcmp(text, "way-42") == 0);
+    for (int i = 0; i < 5000; i++)
+        fputs("0123456789", stream);
+    fclose(stream);
+    check("open_memstream grows", size == 50006 && text[50005] == '9' && text[50006] == '\0');
+    free(text);
+    char path[] = "/tmp/posixtest.XXXXXX";
+    int fd = mkostemp(path, O_CLOEXEC);
+    check("mkostemp cloexec", fd >= 0 && (fcntl(fd, F_GETFD) & FD_CLOEXEC));
+    close(fd);
+    unlink(path);
+}
+
 int main(void)
 {
     test_realpath();
@@ -988,6 +1313,13 @@ int main(void)
     test_scm_rights();
     test_shared_memory();
     test_sigaltstack();
+    test_signalfd();
+    test_fault_siginfo();
+    test_scm_many();
+    test_shared_growth();
+    test_flock();
+    test_epoll_scale();
+    test_stdio_memory();
     printf("posixtest done failures=%d\n", failures);
     return failures ? 1 : 0;
 }
