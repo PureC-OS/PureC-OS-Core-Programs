@@ -94,7 +94,7 @@ static const struct kind_table kinds[] = {
     {"dns_resolve", "spp"},
     {"thread_exit", "i"},
     {"thread_create", "ppp"},
-    {"futex", "pixxx"},
+    {"futex", "ipiix"},
     {"set_fs_base", "p"},
     {"epoll_create", "u"},
     {"epoll_ctl", "diDp"},
