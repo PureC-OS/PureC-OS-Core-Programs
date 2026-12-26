@@ -62,6 +62,7 @@ def main():
     parser.add_argument("--root", required=True)
     parser.add_argument("--programs", required=True)
     parser.add_argument("--bin")
+    parser.add_argument("--dist")
     parser.add_argument("--conf", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--pkgrel", default="1")
@@ -106,10 +107,14 @@ def main():
                     count += 1
             for dest, source, required, mode in packages.get(name, []):
                 path = resolve(source, args.root, args.programs)
+                if args.dist and not os.path.isfile(path):
+                    path = resolve(source, args.dist, args.programs)
                 if not os.path.isfile(path):
                     if required:
                         sys.exit("mkpackages: missing required %s for %s" % (path, name))
                     if name in EXTRA:
+                        if count:
+                            sys.exit("mkpackages: %s is built, but %s is missing" % (name, path))
                         break
                     print("mkpackages: skip missing %s" % path)
                     continue

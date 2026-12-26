@@ -159,7 +159,7 @@ all: $(TARGETS)
 
 packages: all
 	@if test -f $(PKG_DIR)/Makefile; then $(MAKE) -C $(PKG_DIR) package; fi
-	python3 $(SRC_DIR)/mkpackages.py --root $(KERNEL_TREE) --programs $(PROGRAM_DIR) --conf $(SRC_DIR)/packages.conf --bin $(BIN_DIR) \
+	python3 $(SRC_DIR)/mkpackages.py --root $(KERNEL_TREE) --dist $(ROOT_DIR) --programs $(PROGRAM_DIR) --conf $(SRC_DIR)/packages.conf --bin $(BIN_DIR) \
 		--version $(VERSION) --pkgrel $(PKGREL) --out $(REPO_DIR) --sign-key $(SIGN_KEY)
 	@if test -d $(BIN_DIR)/repo; then cp $(BIN_DIR)/repo/pkg-*.pkg.tar.gz* $(REPO_DIR)/ 2>/dev/null || true; fi
 	@ls $(REPO_DIR)
