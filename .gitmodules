@@ -1,3 +1,0 @@
-[submodule "libc"]
-	path = libc
-	url = https://github.com/PureC-OS/PureC-LibC.git
