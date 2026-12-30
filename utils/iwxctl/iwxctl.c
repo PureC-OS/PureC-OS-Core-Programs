@@ -1,5 +1,5 @@
 #include "../lib/common.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 #include <termios.h>
 #include <time.h>
 

@@ -1,5 +1,5 @@
 #include "../lib/common.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 
 int main(int argc, char **argv)
 {

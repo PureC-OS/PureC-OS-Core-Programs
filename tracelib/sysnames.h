@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "../libc/include/purec/abi/kernel/trace.h"
+#include "purec/abi/kernel/trace.h"
 
 struct tl_sysname {
     uint32_t nr;

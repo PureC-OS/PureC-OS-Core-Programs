@@ -1,5 +1,5 @@
-#include "libc/include/purec.h"
-#include "libc/include/purec/netd_proto.h"
+#include "purec.h"
+#include "purec/netd_proto.h"
 #include <errno.h>
 #include <poll.h>
 #include <pwd.h>

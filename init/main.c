@@ -14,7 +14,7 @@
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
-#include "libc/include/purec.h"
+#include "purec.h"
 #include "crash.h"
 
 #define MAX_UNITS 96

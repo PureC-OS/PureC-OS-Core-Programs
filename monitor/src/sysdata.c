@@ -6,7 +6,7 @@
 #include <unistd.h>
 #include "sysdata.h"
 #include "util.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 #include "pg/app.h"
 
 struct sysdata g_sys;

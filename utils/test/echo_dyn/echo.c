@@ -1,4 +1,4 @@
-#include "libc/include/purec.h"
+#include "purec.h"
 
 #define ECHO_ARG_CAPACITY 512
 

@@ -5,9 +5,9 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "libc/include/purec.h"
-#include "libc/include/purec/sysasm.h"
-#include "libc/include/purec/abi/kernel/syscall_nr.h"
+#include "purec.h"
+#include "purec/sysasm.h"
+#include "purec/abi/kernel/syscall_nr.h"
 
 #define LINE_MAX_ARGS 64
 

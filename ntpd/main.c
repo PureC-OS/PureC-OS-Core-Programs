@@ -1,4 +1,4 @@
-#include "libc/include/purec.h"
+#include "purec.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>

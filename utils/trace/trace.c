@@ -1,6 +1,6 @@
 #include "../lib/common.h"
 #include "../../tracelib/sysnames.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 #include <signal.h>
 #include <sys/wait.h>
 

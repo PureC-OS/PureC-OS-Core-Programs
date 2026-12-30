@@ -1,7 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-#include "libc/include/purec.h"
+#include "purec.h"
 #include "tracelib/sysnames.h"
 
 #define MAX_ITEMS 50000

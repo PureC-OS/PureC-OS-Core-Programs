@@ -1,4 +1,4 @@
-#include "libc/include/purec.h"
+#include "purec.h"
 
 #define HDDCHECK_DEVICE_CAPACITY 20
 

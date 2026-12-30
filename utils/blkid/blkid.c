@@ -1,5 +1,5 @@
 #include "../lib/common.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 
 #define SECTOR 512u
 #define MAX_DISKS 16

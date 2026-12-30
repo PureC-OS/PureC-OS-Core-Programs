@@ -1,5 +1,5 @@
 #include "../lib/common.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 
 #define C_RESET "\x1b[0m"
 #define C_BOLD "\x1b[1m"

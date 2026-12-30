@@ -1,6 +1,6 @@
 #include <fcntl.h>
 #include "../lib/common.h"
-#include "libc/include/purec.h"
+#include "purec.h"
 
 static bool ask_init(const char *verb)
 {

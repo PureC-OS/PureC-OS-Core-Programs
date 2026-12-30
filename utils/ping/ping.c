@@ -3,7 +3,7 @@
 #include <netinet/in.h>
 #include "../lib/common.h"
 #include <signal.h>
-#include "libc/include/purec.h"
+#include "purec.h"
 
 static volatile int interrupted;
 
